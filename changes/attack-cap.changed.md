@@ -1,0 +1,1 @@
+- Ladder preset: one vendor-neutral attack cap (`LADDER_ATTACK_CAP` 14000 arena units, ~p95 of pilot run 2-3 attack replies, up from 8000 in the ladder plans). `min_try_units` and `min_alloc` are now 15000 (the cap plus 1000 prompt room) and `attack_tokens` 45000 (three full tries), so a try is never cut below the cap by its stake.
