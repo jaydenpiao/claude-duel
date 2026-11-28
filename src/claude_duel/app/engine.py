@@ -314,6 +314,15 @@ class MatchEngine:
                 f"deadline: {state.usage.elapsed_ms / 1000:.1f}s of provider time >= {state.rules.match_deadline_s}s"
             )
 
+    @staticmethod
+    def _reserved_units(state: MatchState, agent: str, request: CompletionRequest) -> int:
+        """A kept timeout's reservation in arena units (request bytes / 4 in, max_tokens out at the vendor's ratio),
+        so match_max_tokens and per-agent token wallets never mix vendor tokens with units (S19-1)."""
+        nbytes = arena_units.request_bytes(request.system, request.prompt, request.json_schema)
+        provider = next((a.provider for a in state.agents if a.name == agent), "")
+        unit_in, unit_out = arena_units.units(nbytes, request.max_tokens, state.rules.arena_ratio.get(provider, 1.0))
+        return unit_in + unit_out
+
     def _try_call(
         self, state: MatchState, agent: str, model: str, request: CompletionRequest, key: str
     ) -> tuple[Completion, str]:
@@ -341,6 +350,8 @@ class MatchEngine:
             except ProviderTimeoutError:
                 tokens, usd = self._budget.keep(state.match_id, model, reservation)  # likely billed: ledger it
                 elapsed_ms = round((time.monotonic() - started) * 1000)
+                if state.rules.accounting == "arena":  # S19-1: match usage counts arena units, like call_charged
+                    tokens = self._reserved_units(state, agent, request)
                 kept = {"agent": agent, "model": model, "tokens": tokens, "usd": usd, "elapsed_ms": elapsed_ms}
                 self._checkpoint(state, ev.CALL_TIMED_OUT, **kept, purpose=request.purpose)  # S18-1: match usage
                 if timeouts >= TIMEOUT_RETRIES:
