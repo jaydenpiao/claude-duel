@@ -77,9 +77,9 @@ class LimitsPlan(_Plan):
     """Wall-clock limits; unset means sized for the slowest model in the plan (``latency.sized``). A set value below
     that size is refused, so no model is timed out by a limit tuned for a faster one."""
 
-    provider_timeout_s: int | None = None
-    call_deadline_s: int | None = None
-    match_deadline_s: int | None = None
+    provider_timeout_s: int | None = Field(default=None, ge=1)  # I21-1: unset = sized; 0 or negative is refused
+    call_deadline_s: int | None = Field(default=None, ge=1)  # I21-1: unset = sized; 0 or negative is refused
+    match_deadline_s: int | None = Field(default=None, ge=1)  # I21-1: unset = sized; 0 or negative is refused
 
 
 class LadderConfig(_Plan):

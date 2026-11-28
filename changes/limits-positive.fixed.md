@@ -1,0 +1,1 @@
+- Ladder plans refuse a `[limits]` timeout or deadline of 0 or below (I21-1); 0 used to mean "sized" silently.
