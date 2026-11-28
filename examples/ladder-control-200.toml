@@ -19,6 +19,6 @@ basis = "calibrated"
 [caps]
 build = 24000
 allocate = 2000
-attack = 8000
+attack = 14000  # = LADDER_ATTACK_CAP (pilot run 3: covers ~p95 of attack replies)
 max_attempts = 3
 effort = "high"  # sent to all 8 models (jayden, 2026-11-26)
