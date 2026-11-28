@@ -24,6 +24,9 @@ def fragments(changes: Path) -> list[Path]:
 def problems(changes: Path) -> list[str]:
     bad = []
     for p in fragments(changes):
+        if p.is_symlink() or not p.is_file():  # S20-1: never follow a link out of changes/ into the fold
+            bad.append(f"{p.name}: must be a regular file (no symlinks)")
+            continue
         if not NAME.match(p.name):
             bad.append(f"{p.name}: name must be <slug>.<section>.md, section one of {[s.lower() for s in SECTIONS]}")
             continue

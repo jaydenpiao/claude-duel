@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("changelog", ROOT / "scripts" / "changelog.py")
 assert _spec is not None
@@ -50,3 +52,22 @@ def test_bad_fragments_are_reported(tmp_path: Path) -> None:
     (tmp_path / "ok.misc.md").write_text("- x\n")
     (tmp_path / "prose.fixed.md").write_text("not a bullet\n")
     assert len(changelog.problems(tmp_path)) == 3
+
+
+def test_a_symlinked_or_non_regular_fragment_is_rejected_and_never_folded(tmp_path: Path) -> None:
+    """S20-1: a fragment that links outside changes/ must not be inlined into CHANGELOG.md."""
+    secret = tmp_path / "outside.txt"
+    secret.write_text("- leaked\n")
+    changes = tmp_path / "changes"
+    changes.mkdir()
+    (changes / "z.security.md").symlink_to(secret)
+    (changes / "d.fixed.md").mkdir()
+    bad = changelog.problems(changes)
+    assert any(b.startswith("z.security.md:") and "symlink" in b for b in bad)
+    assert any(b.startswith("d.fixed.md:") for b in bad)
+    log = tmp_path / "CHANGELOG.md"
+    log.write_text(BASE)
+    with pytest.raises(SystemExit):
+        changelog.fold(log, changes)
+    assert "leaked" not in log.read_text()
+    assert (changes / "z.security.md").is_symlink()  # nothing was unlinked either

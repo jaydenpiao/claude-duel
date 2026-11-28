@@ -1,0 +1,1 @@
+- `scripts/changelog.py` rejects symlinked and non-regular fragments in `check` and `fold` (S20-1).
