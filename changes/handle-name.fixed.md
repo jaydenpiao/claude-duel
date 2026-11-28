@@ -1,0 +1,1 @@
+- LICENSE copyright and the package author credit the handle `jayppizzle`.
