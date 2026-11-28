@@ -349,6 +349,8 @@ class MatchEngine:
                 ), reservation
             except ProviderTimeoutError:
                 tokens, usd = self._budget.keep(state.match_id, model, reservation)  # likely billed: ledger it
+                # S19-4 (accepted): a crash before the checkpoint below leaves this try in the ledger only; run and
+                # lifetime caps still bound it, and a resume may buy one more kept try.
                 elapsed_ms = round((time.monotonic() - started) * 1000)
                 if state.rules.accounting == "arena":  # S19-1: match usage counts arena units, like call_charged
                     tokens = self._reserved_units(state, agent, request)
