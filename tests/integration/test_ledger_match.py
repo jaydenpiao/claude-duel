@@ -21,7 +21,7 @@ from claude_duel.domain import events as ev
 from claude_duel.domain import stakes
 from claude_duel.domain.heat_tokens import REF_CAP
 from claude_duel.domain.models import DEFAULT_MIN_TRY_UNITS, LedgerRule, MatchState, Rules, ScoringRule, Stage, Usage
-from claude_duel.domain.modes import preset
+from claude_duel.domain.modes import LADDER_TRY_UNITS, preset
 from claude_duel.domain.scoring import capture_points
 from claude_duel.domain.series import game_winner
 from claude_duel.observability import InMemoryMetrics
@@ -490,4 +490,4 @@ def test_min_try_units_at_the_old_floor_is_omitted_from_logs() -> None:
     assert old.ledger is not None
     assert old.ledger.min_try_units == DEFAULT_MIN_TRY_UNITS == STAKE_FLOOR  # one source for the old floor
     assert "min_try_units" not in old.dump()["ledger"]
-    assert rules.dump()["ledger"]["min_try_units"] == 5000
+    assert rules.dump()["ledger"]["min_try_units"] == LADDER_TRY_UNITS
