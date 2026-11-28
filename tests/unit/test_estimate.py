@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from claude_duel.app.budget import DEFAULT_PRICES, BudgetLimits
+from claude_duel.app.budget import DEFAULT_PRICES, BudgetLimits, worst_input_rate
 from claude_duel.app.estimate import IN_TOKENS, OUT_TOKENS, estimate
 from claude_duel.cli import main
 from claude_duel.domain.models import AgentSpec, Rules, WalletRule
@@ -15,6 +15,7 @@ MODEL = "gpt-4o-mini"
 
 def _blended(model: str) -> float:
     pin, pout = DEFAULT_PRICES[model]
+    pin = worst_input_rate(model, pin)  # the worst case prices an OpenAI input token as a cache write (S20-2)
     return (IN_TOKENS * pin + OUT_TOKENS * pout) / (IN_TOKENS + OUT_TOKENS) / 1_000_000
 
 

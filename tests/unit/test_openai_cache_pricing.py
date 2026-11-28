@@ -16,7 +16,7 @@ from claude_duel.app.budget import (
     BudgetLimits,
     CostBudget,
 )
-from claude_duel.app.estimate import agent_usd
+from claude_duel.app.estimate import agent_usd, estimate
 from claude_duel.domain.models import Rules
 from claude_duel.ports import Completion, CompletionRequest
 
@@ -93,3 +93,23 @@ def test_worst_case_estimate_prices_openai_input_at_the_write_rate(monkeypatch: 
     assert worst_openai == pytest.approx(worst_anthropic * CACHE_WRITE_MULT)
     typical = agent_usd(rules, "claude-sonnet-5-5", worst=False)
     assert agent_usd(rules, "gpt-6.2-sol", worst=False) == pytest.approx(typical)
+
+
+def test_cache_counts_over_the_input_are_clamped_within_the_reservation(tmp_path: Path) -> None:
+    """S20-3: an anomalous usage (cached = written = input) is billed as all-written at most."""
+    budget = _budget(tmp_path / "l.jsonl")
+    pin = DEFAULT_PRICES["gpt-5.6-sol"][0]
+    odd = Completion(text="", input_tokens=1000, output_tokens=0, cached_input_tokens=1000, cache_write_tokens=1000)
+    assert budget.cost("gpt-5.6-sol", odd) == pytest.approx(1000 * 0.1 * pin / 1e6)
+    writes = Completion(text="", input_tokens=1000, output_tokens=0, cache_write_tokens=5000)
+    assert budget.cost("gpt-5.6-sol", writes) == pytest.approx(1000 * CACHE_WRITE_MULT * pin / 1e6)
+
+
+def test_duel_estimate_prices_openai_input_at_the_write_rate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S20-2: the per-match ``estimate()`` (``duel estimate``) uses the same worst input rate as ``agent_usd``."""
+    monkeypatch.setitem(DEFAULT_PRICES, "gpt-6.2-sol", (1.0, 0.0))
+    monkeypatch.setitem(DEFAULT_PRICES, "claude-sonnet-5-5", (1.0, 0.0))
+    rules, limits = Rules(), BudgetLimits(match_max_usd=1e9)
+    openai, anthropic = estimate(rules, "gpt-6.2-sol", limits), estimate(rules, "claude-sonnet-5-5", limits)
+    assert anthropic.usd > 0
+    assert openai.usd == pytest.approx(anthropic.usd * CACHE_WRITE_MULT)

@@ -30,6 +30,7 @@ def estimate(rules: Rules, model: str, limits: BudgetLimits, agents: Sequence[Ag
     An agent with its own ``max_output_tokens`` (a thinking model) is assumed to use all of it on every reply,
     capped by the wallet as in the engine; the largest such cap prices every call."""
     pin, pout = DEFAULT_PRICES[model]
+    pin = worst_input_rate(model, pin)  # S20-2: an OpenAI input token may be a 1.25x cache write
     own = [rules.output_cap(a.max_output_tokens) for a in agents if a.max_output_tokens is not None]
     out = max(own) if own else min(OUT_TOKENS, rules.output_cap())
     per_call_usd = (IN_TOKENS * pin + out * pout) / 1_000_000

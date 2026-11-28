@@ -178,8 +178,10 @@ class CostBudget:
         """Uncached input at the input rate; OpenAI cache reads and writes (subsets of ``input_tokens``) at their own
         rates; output at the output rate."""
         pin, pout = self._prices[model]
-        cached, written = completion.cached_input_tokens, completion.cache_write_tokens
-        plain = max(completion.input_tokens - cached - written, 0)
+        total = completion.input_tokens
+        cached = min(max(completion.cached_input_tokens, 0), total)  # S20-3: both are subsets of input_tokens
+        written = min(max(completion.cache_write_tokens, 0), total - cached)
+        plain = total - cached - written
         read = CACHE_READ_MULT.get(model, 1.0)
         tokens_in = plain + cached * read + written * CACHE_WRITE_MULT
         return (tokens_in * pin + completion.output_tokens * pout) / 1_000_000
