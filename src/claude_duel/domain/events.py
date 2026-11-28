@@ -443,7 +443,9 @@ def payload(event: Event) -> _Payload:
     check_version(event, SCHEMA_VERSION)
     entry = _HANDLERS.get(event.type)
     if entry is None:
-        raise EventLogCorruptError(f"unknown event type {event.type!r}")
+        raise EventLogCorruptError(  # S19-2: new types (call_timed_out, #330) ship without a schema bump
+            f"unknown event type {event.type!r} (a log from a newer claude-duel? upgrade before reading it)"
+        )
     try:
         return entry[0].model_validate(event.data)
     except ValidationError as exc:

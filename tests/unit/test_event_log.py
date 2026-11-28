@@ -70,7 +70,7 @@ def test_apply_rejects_gaps_and_unknown_types(make_engine, new_state) -> None:  
     state = _played(make_engine, new_state)
     with pytest.raises(EventLogCorruptError, match="applied after"):
         ev.apply(state, _event(state.last_seq + 2))
-    with pytest.raises(EventLogCorruptError, match="unknown event type"):
+    with pytest.raises(EventLogCorruptError, match=r"unknown event type .* upgrade before reading it"):
         ev.apply(state, _event(state.last_seq + 1, "nope"))
 
 

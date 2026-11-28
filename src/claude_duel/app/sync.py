@@ -168,7 +168,7 @@ def rows(state: MatchState, chain: list[tuple[str, Event]]) -> MatchProjection:
         events=tuple(
             EventRow(h, p, mid, e.seq, e.type, e.v, public_data(e)) for (h, e), p in zip(chain, prevs, strict=True)
         ),
-        calls=tuple(_call_row(mid, h, e) for h, e in chain if e.type == ev.CALL_CHARGED),
+        calls=tuple(_call_row(mid, h, e) for h, e in chain if e.type in (ev.CALL_CHARGED, ev.CALL_TIMED_OUT)),
         attacks=tuple(_attack_row(state, h, e) for h, e in chain if e.type == ev.CHALLENGE_ATTACKED),
         scores=tuple(r for h, e in chain if e.type == ev.ROUND_SCORED for r in _score_rows(mid, h, e)),
     )
@@ -203,6 +203,9 @@ def _result_row(state: MatchState) -> ResultRow:
 
 
 def _call_row(mid: str, h: str, e: Event) -> CallRow:
+    if e.type == ev.CALL_TIMED_OUT:  # S19-3: a kept timeout is billed too; nothing came back, so no in/out split
+        t = ev.CallTimedOut.model_validate(e.data)
+        return CallRow(h, mid, t.agent, t.model, t.tokens, 0, 0, t.usd, t.elapsed_ms)
     p = ev.CallCharged.model_validate(e.data)
     return CallRow(h, mid, p.agent, p.model, p.tokens, p.input_tokens, p.output_tokens, p.usd, p.elapsed_ms)
 
