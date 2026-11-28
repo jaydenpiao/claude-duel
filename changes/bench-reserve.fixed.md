@@ -1,0 +1,1 @@
+- `duel bench` reserves each call in the ledger before it runs, like a match (S18-2): a timed-out call is kept at its reservation (likely billed), a failed one settles at $0, and a crash mid-call stays counted.

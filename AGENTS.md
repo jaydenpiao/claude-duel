@@ -36,7 +36,7 @@ duel --config configs/dev.toml run [--match-id ID] [--format json] [--view arena
 duel resume ID ; duel replay ID [--transcript]
 ruff check . && ruff format --check . && mypy src && python scripts/check_docs.py && vulture && pylint src tests && pytest
 ```
-`pytest` excludes `live` tests and fails under 90% coverage (branch). `docker`-marked tests run against a real daemon and skip when none is reachable. CI runs Python 3.11, 3.12, 3.13.
+Changelog: a PR adds `changes/<branch>.<section>.md` and never edits `CHANGELOG.md` (`changes/README.md`; folded at release by `scripts/changelog.py fold`). `pytest` excludes `live` tests and fails under 90% coverage (branch). `docker`-marked tests run against a real daemon and skip when none is reachable. CI runs Python 3.11, 3.12, 3.13.
 
 ## CI (self-hosted runner)
 
