@@ -19,7 +19,8 @@ from claude_duel.domain.events import check_version, typed
 from claude_duel.domain.models import Event
 
 LADDER_CREATED, STEP_FINISHED, LADDER_CAPPED = "ladder_created", "step_finished", "ladder_capped"
-# two blocked steps in a row: the vendor key is likely flagged; stop for a human, resumable (never a verdict)
+# a vendor policy block stopped a step (S18-5), or two blocked steps in a row (legacy logs before S18-5): stop for a
+# human, resumable (never a verdict)
 LADDER_PAUSED = "ladder_paused"
 LADDER_SCHEMA_VERSION = 1  # Event.v of ladder events, versioned apart from match events
 # A pairing a vendor policy block (OpenAI cyber_policy) stopped: no verdict, excluded from claims; the ladder goes on.
@@ -38,7 +39,7 @@ class Step(BaseModel):
 
 def advance(tiers: tuple[int, int], result: StepResult) -> tuple[int, int]:
     """The loser steps down; no backed winner (inconclusive, blocked, capped) moves both sides down (a
-    ``capped`` step also ends the ladder)."""
+    ``capped`` step also ends the ladder). ``blocked`` appears only in logs from before S18-5."""
     i, j = tiers
     if result == "first":
         return i, j + 1
@@ -108,6 +109,6 @@ def fold(ladder_id: str, events: Iterable[Event]) -> LadderState:
 
 
 def breaker_trips(steps: list[Step]) -> bool:
-    """The vendor-policy circuit breaker: the last two steps were both ``blocked``. Each side is one vendor and only
-    OpenAI raises cyber_policy, so two in a row are the same vendor's account-level block."""
+    """The vendor-policy circuit breaker of legacy logs (before S18-5, which pauses mid-step instead): the last two
+    steps were both ``blocked``. Each side is one vendor and only OpenAI raises cyber_policy."""
     return len(steps) >= 2 and steps[-1].result == steps[-2].result == "blocked"

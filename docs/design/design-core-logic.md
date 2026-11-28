@@ -50,7 +50,7 @@ class LedgerRule(_Frozen):
     challenges_per_round: int = 3          # K
     attack_tokens: int = 12_000            # per attacker per round, split across K
     min_alloc: int = 1_000                 # each allocated stake >= this, or 0 (= skip)
-    min_try_units: int = 256               # a try is made only while this much output fits in the stake left (ladder: 5000)
+    min_try_units: int = 256               # a try is made only while this much output fits in the stake left (ladder: 15000)
     keystone: bool = True
     terrain: Literal["none", "seeded"] = "seeded"
     heat_window: int = 2                   # rounds of own history compared for novelty

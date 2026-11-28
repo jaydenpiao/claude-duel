@@ -1,0 +1,1 @@
+- Changelog fragments: PRs add `changes/<slug>.<section>.md` instead of editing `CHANGELOG.md` (stops the Unreleased merge conflicts between parallel PRs); `scripts/changelog.py fold` moves them into `## [Unreleased]` in the release bump PR, and `check` validates names and bullets (unit-tested).
