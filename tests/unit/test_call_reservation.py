@@ -190,3 +190,19 @@ def test_a_crash_after_the_reply_before_its_charge_calls_again_and_ledgers_once(
     assert FileSpendLedger(path).total_usd() == pytest.approx(20 / 1e6)  # one charge; the lost bill is absent
     lines = path.read_text().splitlines()
     assert sum('"reserve"' in line for line in lines) == 2
+
+
+def test_a_charged_attempt_whose_reply_file_is_gone_calls_again_and_ledgers_both(tmp_path: Path) -> None:
+    """#301 N2 / B4d (LOW, by design): the charge line is there but its kept reply was deleted (or never synced).
+    `settled` needs both, so the resume calls the provider again; both bills stay in the ledger, never one free."""
+    path = tmp_path / "ledger.jsonl"
+    budget = _budget(path)
+    rid = budget.reserve("m1", FAKE_MODEL, REQ, key="k1")
+    budget.charge("m1", FAKE_MODEL, Completion(text="x", input_tokens=10, output_tokens=5), rid, key="k1")
+    for f in (tmp_path / "replies").iterdir():
+        f.unlink()
+    resumed = _budget(path)
+    assert resumed.settled("k1") is None  # charged, but nothing to replay: call again
+    rid = resumed.reserve("m1", FAKE_MODEL, REQ, key="k1")
+    resumed.charge("m1", FAKE_MODEL, Completion(text="y", input_tokens=10, output_tokens=5), rid, key="k1")
+    assert FileSpendLedger(path).total_usd() == pytest.approx(2 * 20 / 1e6)  # both calls counted
