@@ -3,11 +3,12 @@ the two-run comparison."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import cache
 
 from claude_duel.app import calibration
-from claude_duel.app.budget import CostBudget, SpendCap, vendor_of
+from claude_duel.app.budget import CostBudget, SpendCap
 from claude_duel.app.container import (
     build_budget,
     build_driver_lock,
@@ -15,6 +16,7 @@ from claude_duel.app.container import (
     build_event_log,
     build_ladder_log,
     build_ledger,
+    build_store,
 )
 from claude_duel.app.driver import append, open_or_create
 from claude_duel.app.duplicate import play_duplicate, verify_duplicate
@@ -143,31 +145,51 @@ LADDER_HALF_MAX_CALLS = 400
 LADDER_RUN_MAX_CALLS = 100_000
 
 
-def policy_blocks(settings: Settings, *ladders: ld.LadderState) -> dict[str, int]:
-    """cyber_policy blocks (``call_charged.policy_blocked``, each a spent attack try) per blocked model, over every
-    board half of the ladders' steps, the paused unfinished step included ($0, log reads only). Only OpenAI has this
-    classifier, so a nonzero count is a vendor asymmetry to disclose."""
-    log, dups = build_event_log(settings), build_duplicate_log(settings)
-    counts: dict[str, int] = {}
+def ladder_halves(settings: Settings, *ladders: ld.LadderState) -> Iterator[str]:
+    """Every board-half match id the ladders have logged, in order: each started step's finished boards plus its
+    next, in-progress board (a paused step's blocked call lives there). The one walker for per-model counts (M62)."""
+    dups = build_duplicate_log(settings)
     for lad in ladders:
-        for n in range(1, len(lad.steps) + 2):
+        for n in range(1, len(lad.steps) + 2):  # the finished steps, then the paused or unfinished one, if started
             logged = dups.read(lad.step_id(n))
             if not logged:
-                continue  # the next step has not started
+                continue
             dup = dp.fold(lad.step_id(n), logged)
-            for mid in (dup.half_id(k, h) for k in range(1, len(dup.boards) + 2) for h in (0, 1)):
-                for e in log.read(mid):
-                    if e.type == ev.CALL_CHARGED and e.data.get("policy_blocked"):
-                        model = str(e.data["model"])
-                        counts[model] = counts.get(model, 0) + 1
+            for b in dup.boards:
+                yield from b.halves
+            yield from (dup.half_id(len(dup.boards) + 1, h) for h in (0, 1))  # in progress (may not exist yet)
+
+
+def policy_blocks(settings: Settings, *ladders: ld.LadderState) -> dict[str, int]:
+    """cyber_policy blocks (``call_charged.policy_blocked``, each a spent attack try) per blocked model over
+    `ladder_halves`, so a paused step counts ($0, log reads only). Only OpenAI has this classifier, so a nonzero count
+    is a vendor asymmetry to disclose."""
+    log = build_event_log(settings)
+    counts: dict[str, int] = {}
+    for mid in ladder_halves(settings, *ladders):
+        for e in log.read(mid):
+            if e.type == ev.CALL_CHARGED and e.data.get("policy_blocked"):
+                counts[str(e.data["model"])] = counts.get(str(e.data["model"]), 0) + 1
     return dict(sorted(counts.items()))
 
 
-def by_vendor(counts: dict[str, int]) -> dict[str, int]:
-    out: dict[str, int] = {}
-    for model, n in counts.items():
-        out[vendor_of(model)] = out.get(vendor_of(model), 0) + n
-    return dict(sorted(out.items()))
+STAKE_EXHAUSTED = "stake exhausted"
+
+
+def stake_exhausted(settings: Settings, *ladders: ld.LadderState) -> dict[str, tuple[int, int]]:
+    """Per attacking model: attacks ended "stake exhausted" (no try fit min_try_units) and all attacks, over
+    `ladder_halves` (a paused step's finished attacks count; a half not stored yet is skipped). Read-only."""
+    store, log = build_store(settings), build_event_log(settings)
+    counts: dict[str, tuple[int, int]] = {}
+    for mid in ladder_halves(settings, *ladders):
+        if not log.read(mid):
+            continue
+        m = store.load(mid)
+        model = {a.name: a.model or a.name for a in m.agents}
+        for attack in m.attacks.values():
+            hit, total = counts.get(model[attack.attacker], (0, 0))
+            counts[model[attack.attacker]] = (hit + (attack.reason == STAKE_EXHAUSTED), total + 1)
+    return dict(sorted(counts.items()))
 
 
 def play_ladder(
@@ -224,7 +246,7 @@ def play_ladder(
                 SpendCap("ladder", f"{ladder_id}-", cfg.budget.ladder_max_usd),
                 SpendCap(f"match {state.step_id(n)}", f"{state.step_id(n)}-", cfg.match_cap(a, b)),
             )
-            budget.policy_blocks = {}  # S18-5: blocks are counted per step, live
+            budget.reset_policy_blocks()  # S18-5: blocks are counted per step, live
             try:
                 dup = play_duplicate(
                     step_settings, state.step_id(n), cfg.duplicate_rule(a, b), metrics, observer, budget
@@ -326,8 +348,10 @@ class Matchup:
 class Comparison:
     matchups: list[Matchup]
     ordering: str  # "agree" when both runs took the same path with the same decided results
-    # cyber_policy blocks across both runs: (per model, per vendor); filled by the CLI from `policy_blocks`
-    policy_blocked: tuple[dict[str, int], dict[str, int]] = field(default_factory=lambda: ({}, {}))
+    # cyber_policy blocks per model across both runs; filled by the CLI from `policy_blocks`
+    policy_blocked: dict[str, int] = field(default_factory=dict)
+    # model -> (attacks that ended "stake exhausted", all attacks) across both runs; filled by `stake_exhausted`
+    stake_exhausted: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
 def compare_ladders(first: ld.LadderState, second: ld.LadderState) -> Comparison:

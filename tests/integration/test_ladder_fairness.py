@@ -14,7 +14,7 @@ from claude_duel.app import ladder_config as lc
 from claude_duel.app.budget import POLICY_BLOCKS_TO_PAUSE
 from claude_duel.app.container import build_event_log, build_store
 from claude_duel.app.duplicate import play_duplicate
-from claude_duel.app.ladder import Comparison, by_vendor, play_ladder, verify_ladder
+from claude_duel.app.ladder import Comparison, ladder_halves, play_ladder, read_ladder, verify_ladder
 from claude_duel.app.ladder_config import agents
 from claude_duel.config import Settings
 from claude_duel.domain import duplicate as dp
@@ -92,12 +92,11 @@ def _block_attacks(monkeypatch: pytest.MonkeyPatch, times: int) -> list[str]:
     return seen
 
 
-def _blocked_events(settings: Settings, ladder_id: str, steps: int) -> list[dict[str, Any]]:
+def _blocked_events(settings: Settings, ladder_id: str) -> list[dict[str, Any]]:
     log = build_event_log(settings)
     return [
         e.data
-        for n in range(1, steps + 2)
-        for mid in (f"{ladder_id}-s{n}-b{k}{h}" for k in range(1, 40) for h in "ab")
+        for mid in ladder_halves(settings, read_ladder(settings, ladder_id))
         for e in log.read(mid)
         if e.type == "call_charged" and e.data.get("policy_blocked")
     ]
@@ -113,13 +112,13 @@ def test_one_policy_block_is_a_spent_try_at_zero_dollars_and_the_step_keeps_its_
     state = play_ladder(settings, "lad-s173", lc.load(FAKE), InMemoryMetrics())
     assert state.steps[0].result != "blocked"
     assert state.paused == 0
-    blocked = _blocked_events(settings, "lad-s173", len(state.steps))
+    blocked = _blocked_events(settings, "lad-s173")
     assert len(blocked) == 1
     assert blocked[0]["refused"] is True
     assert blocked[0]["usd"] == 0.0
     assert blocked[0].get("output_tokens", 0) == 0
     store = build_store(settings)
-    halves = [f"{s.duplicate_id}-b{k}{h}" for s in state.steps for k in range(1, 40) for h in "ab"]
+    halves = list(ladder_halves(settings, state))
     refused = [
         t
         for mid in halves
@@ -164,14 +163,15 @@ def test_a_blocked_build_is_never_a_forfeit(tmp_path: Path, monkeypatch: pytest.
     state = play_ladder(settings, "lad-s185b", lc.load(FAKE), InMemoryMetrics())
     assert state.paused == 1
     store = build_store(settings)
-    for h in "ab":
-        if build_event_log(settings).read(f"lad-s185b-s1-b1{h}"):
-            assert all(c.forfeit_reason is None for c in store.load(f"lad-s185b-s1-b1{h}").challenges.values())
+    halves = [mid for mid in ladder_halves(settings, state) if build_event_log(settings).read(mid)]
+    assert halves  # the blocked half was logged
+    for mid in halves:
+        assert all(c.forfeit_reason is None for c in store.load(mid).challenges.values())
 
 
 def test_policy_blocks_are_shown_per_model_and_vendor_only_when_present() -> None:
     blocks = {"gpt-6-luna": 2, "gpt-5-nano": 1}
-    cmp = Comparison([], "agree", (blocks, by_vendor(blocks)))
+    cmp = Comparison([], "agree", policy_blocked=blocks)
     want = "policy blocks (spent tries, $0): gpt-6-luna 2, gpt-5-nano 1 · by vendor: openai 3"
     assert comparison_lines(cmp)[-1] == want
     assert comparison_view(cmp)["policy_blocked"] == {"by_model": blocks, "by_vendor": {"openai": 3}}

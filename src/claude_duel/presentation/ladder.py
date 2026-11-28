@@ -6,6 +6,7 @@ import math
 from collections import Counter
 from typing import TYPE_CHECKING, Any, TextIO, cast
 
+from claude_duel.app.budget import vendor_of
 from claude_duel.domain import events as ev
 from claude_duel.domain import ladder as ld
 from claude_duel.domain.ladder import LadderState
@@ -61,24 +62,32 @@ def _usd(value: float) -> float | None:
     return None if math.isnan(value) else round(value, 4)
 
 
-def policy_block_lines(models: dict[str, int], vendors: dict[str, int]) -> list[str]:
+def _by_vendor(models: dict[str, int]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for model, n in models.items():
+        out[vendor_of(model)] = out.get(vendor_of(model), 0) + n
+    return dict(sorted(out.items()))
+
+
+def policy_block_lines(models: dict[str, int]) -> list[str]:
     """cyber_policy blocks (each a spent attack try at $0; S18-5) per model and vendor; nothing when there were none."""
     if not models:
         return []
+    vendors = _by_vendor(models)
     per_model = ", ".join(f"{m} {n}" for m, n in models.items())
     per_vendor = ", ".join(f"{v} {n}" for v, n in vendors.items())
     return [f"policy blocks (spent tries, $0): {per_model} · by vendor: {per_vendor}"]
 
 
-def _blocks_view(models: dict[str, int], vendors: dict[str, int]) -> dict[str, object]:
-    return {"by_model": models, "by_vendor": vendors}
+def _blocks_view(models: dict[str, int]) -> dict[str, object]:
+    return {"by_model": models, "by_vendor": _by_vendor(models)}
 
 
 def ladder_view(
     state: LadderState,
     verified: bool,
     mismatches: list[str],
-    blocks: tuple[dict[str, int], dict[str, int]] = ({}, {}),
+    blocks: dict[str, int] | None = None,
 ) -> dict[str, object]:
     return {
         "ladder_id": state.ladder_id,
@@ -90,7 +99,7 @@ def ladder_view(
         "done": state.done(),
         "verified": verified,
         "mismatches": mismatches,
-        "policy_blocked": _blocks_view(*blocks),
+        "policy_blocked": _blocks_view(blocks or {}),
     }
 
 
@@ -98,7 +107,7 @@ def ladder_lines(
     state: LadderState,
     verified: bool,
     mismatches: list[str],
-    blocks: tuple[dict[str, int], dict[str, int]] = ({}, {}),
+    blocks: dict[str, int] | None = None,
 ) -> list[str]:
     lines = [f"ladder {state.ladder_id} (plan {state.digest[:12]})"]
     for s in state.steps:
@@ -117,7 +126,7 @@ def ladder_lines(
         else "unfinished (run again to resume)"
     )
     lines.append(f"{status} · ${state.spent_usd():.4f}")
-    lines += policy_block_lines(*blocks)
+    lines += policy_block_lines(blocks or {})
     lines.append("verified ✓" if verified else "verified ✗ " + ", ".join(mismatches))
     return lines
 
@@ -126,7 +135,9 @@ def comparison_lines(cmp: Comparison) -> list[str]:
     lines = [f"{'side a':<20}{'side b':<20}{'run 1':<8}{'run 2':<8}verdict"]
     lines += [f"{m.a:<20}{m.b:<20}{m.results[0]:<8}{m.results[1]:<8}{m.verdict}" for m in cmp.matchups]
     lines.append(f"final ordering: {cmp.ordering}")
-    lines += policy_block_lines(*cmp.policy_blocked)
+    for model, (hit, total) in cmp.stake_exhausted.items():
+        lines.append(f"stake exhausted {model}: {hit}/{total} attacks ({hit / max(total, 1):.0%})")
+    lines += policy_block_lines(cmp.policy_blocked)
     return lines
 
 
@@ -134,7 +145,8 @@ def comparison_view(cmp: Comparison) -> dict[str, object]:
     return {
         "matchups": [{"a": m.a, "b": m.b, "results": list(m.results), "verdict": m.verdict} for m in cmp.matchups],
         "ordering": cmp.ordering,
-        "policy_blocked": _blocks_view(*cmp.policy_blocked),
+        "stake_exhausted": {m: {"attacks": t, "stake_exhausted": h} for m, (h, t) in cmp.stake_exhausted.items()},
+        "policy_blocked": _blocks_view(cmp.policy_blocked),
     }
 
 
