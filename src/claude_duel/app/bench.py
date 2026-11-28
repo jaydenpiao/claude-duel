@@ -40,9 +40,8 @@ class MeteredProvider:
         try:
             completion = self._inner.complete(request)
         except ProviderTimeoutError:
-            before = self._budget.run_usd
-            self._budget.keep(mid, self._model, reservation)  # likely billed (S17-1): ledger the reservation
-            usage.calls, usage.usd = usage.calls + 1, usage.usd + self._budget.run_usd - before
+            tokens, kept = self._budget.keep(mid, self._model, reservation)  # likely billed (S17-1): ledger it
+            usage.calls, usage.tokens, usage.usd = usage.calls + 1, usage.tokens + tokens, usage.usd + kept
             raise
         except Exception:
             self._budget.release(mid, self._model, reservation)
