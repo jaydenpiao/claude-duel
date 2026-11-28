@@ -42,6 +42,8 @@ class Completion(BaseModel):
     input_tokens: int
     output_tokens: int
     reasoning_tokens: int = 0  # thinking/reasoning tokens, already inside output_tokens and billed as output
+    cached_input_tokens: int = 0  # OpenAI cache reads, already inside input_tokens (billed at CACHE_READ_MULT)
+    cache_write_tokens: int = 0  # OpenAI cache writes, already inside input_tokens (billed at CACHE_WRITE_MULT)
     truncated: bool = False  # the vendor stopped at max_tokens, so the answer is cut off
     reasoning_effort: str | None = None  # the effort the adapter actually sent (None = vendor default)
     refused: bool = False  # the vendor declined to answer (safety classifier); omitted from the log when false

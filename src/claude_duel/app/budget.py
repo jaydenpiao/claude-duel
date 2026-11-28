@@ -44,6 +44,20 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     "gpt-6.2-sol": (2.00, 10.00),
     "gpt-6.2-astra": (8.00, 40.00),
 }
+# OpenAI prompt caching (integrations-2026-11-27 #1, https://developers.openai.com/api/docs/guides/prompt-caching):
+# from GPT-5.6 on a cache write (default 30-minute lifetime) bills 1.25x the uncached input rate and a cache read
+# 0.1x, or 0.05x on the models below. The rates replace the input rate (not an extra fee). A model missing from
+# CACHE_READ_MULT is charged the full input rate for cached reads, which never undercounts.
+CACHE_WRITE_MULT = 1.25
+CACHE_READ_MULT: dict[str, float] = {
+    "gpt-5.6-sol": 0.1,
+    "gpt-6-luna": 0.1,
+    "gpt-6-astra": 0.1,
+    "gpt-6.1-sol": 0.05,
+    "gpt-6.1-terra": 0.05,
+    "gpt-6.2-sol": 0.05,
+    "gpt-6.2-astra": 0.05,
+}
 # Top-tier models (#10): priced and allowlisted, but refused unless a config sets ``allow_premium = true``,
 # so a typo or a default can never start a costly match. The spend caps still apply on top.
 PREMIUM: frozenset[str] = frozenset(
@@ -66,6 +80,11 @@ def vendor_of(model: str) -> str:
     if model == FAKE_MODEL:
         return "fake"
     return next((v.name for v in VENDORS.values() if model.startswith(v.model_prefix)), "unknown")
+
+
+def worst_input_rate(model: str, pin: float) -> float:
+    """$/Mtok for a worst-case input token: OpenAI may write any input token to its cache at CACHE_WRITE_MULT."""
+    return pin * CACHE_WRITE_MULT if vendor_of(model) == "openai" else pin
 
 
 def check_model_allowed(model: str, allow_premium: bool = False) -> None:
@@ -156,8 +175,14 @@ class CostBudget:
         self._reserved: dict[str, tuple[int, int]] = {}  # reservation id -> (input, output) tokens it covers
 
     def cost(self, model: str, completion: Completion) -> float:
+        """Uncached input at the input rate; OpenAI cache reads and writes (subsets of ``input_tokens``) at their own
+        rates; output at the output rate."""
         pin, pout = self._prices[model]
-        return (completion.input_tokens * pin + completion.output_tokens * pout) / 1_000_000
+        cached, written = completion.cached_input_tokens, completion.cache_write_tokens
+        plain = max(completion.input_tokens - cached - written, 0)
+        read = CACHE_READ_MULT.get(model, 1.0)
+        tokens_in = plain + cached * read + written * CACHE_WRITE_MULT
+        return (tokens_in * pin + completion.output_tokens * pout) / 1_000_000
 
     def check_lifetime(self) -> None:
         spent = self._ledger.total_usd()
@@ -191,7 +216,7 @@ class CostBudget:
         ledger under the same lock as the append (``SpendLedger.reserve``)."""
         pin, pout = self._prices[model]
         tokens_in = reserved_input_tokens(request)
-        usd = tokens_in * pin / 1_000_000 + request.max_tokens * pout / 1_000_000
+        usd = tokens_in * worst_input_rate(model, pin) / 1_000_000 + request.max_tokens * pout / 1_000_000
         caps = [(c.label, c.prefix, c.max_usd) for c in self.hard_caps]
         rid = self._ledger.reserve(match_id, model, usd, caps=caps, key=key)
         self._reserved[rid] = (tokens_in, request.max_tokens)
@@ -208,7 +233,7 @@ class CostBudget:
         kept (tokens, usd) so the engine can fold them into the match's usage (S18-1)."""
         tokens_in, tokens_out = self._reserved.pop(reservation, (0, 0))
         pin, pout = self._prices[model]
-        usd = tokens_in * pin / 1_000_000 + tokens_out * pout / 1_000_000
+        usd = tokens_in * worst_input_rate(model, pin) / 1_000_000 + tokens_out * pout / 1_000_000
         self.run_calls += 1
         self.run_usd += usd
         self._ledger.record(match_id, model, tokens_in + tokens_out, usd, settles=reservation)

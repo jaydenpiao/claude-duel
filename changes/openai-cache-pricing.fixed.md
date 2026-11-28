@@ -1,0 +1,1 @@
+- The ledger prices OpenAI prompt-cache reads and writes (`cached_tokens`, `cache_write_tokens`) at their own rates instead of the plain input rate, logs both counts on `call_charged` when non-zero, and prices worst-case OpenAI input (reservations, kept timeouts, the worst-case estimate) as a 1.25x cache write.
