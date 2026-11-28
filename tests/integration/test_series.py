@@ -112,7 +112,8 @@ def test_cli_series(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyt
 
 
 def test_cyber_policy_pauses_the_series(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An identifier-level limit is not a forfeit: no try is spent, no game is recorded, and a rerun resumes it."""
+    """S18-5 ruling: a block is a spent try at $0, never a forfeit; the second block from the same vendor in a step
+    pauses the series (no game is recorded) and a rerun resumes it."""
     settings = _settings(tmp_path)
     real = FakeProvider.complete
 
@@ -127,9 +128,13 @@ def test_cyber_policy_pauses_the_series(tmp_path: Path, monkeypatch: pytest.Monk
     assert sr.fold("s9", build_series_log(settings).read("s9")).games == []  # paused, nothing advanced
     game = build_store(settings).load("s9-g1")
     assert game.stage is Stage.FAILED
-    kinds = [e.type for e in build_event_log(settings).read("s9-g1")]
+    events = build_event_log(settings).read("s9-g1")
+    kinds = [e.type for e in events]
     assert ev.ATTACK_STARTED in kinds  # it reached an attack
-    assert ev.ATTACK_ATTEMPTED not in kinds  # and spent no try
+    blocked = [e.data for e in events if e.type == ev.CALL_CHARGED and e.data.get("policy_blocked")]
+    assert len(blocked) == 1  # the first block is a spent try at $0; the second paused before any charge
+    assert blocked[0]["usd"] == 0
+    assert blocked[0]["output_tokens"] == 0
     assert "CyberPolicyError" in (game.failure or "")
     monkeypatch.setattr(FakeProvider, "complete", real)  # the provider swap; only an explicit rerun resumes
     state = play_series(settings, "s9", sr.SeriesRule(games=3), InMemoryMetrics())
