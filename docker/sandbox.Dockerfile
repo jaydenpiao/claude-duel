@@ -7,8 +7,8 @@ FROM ${PYTHON_IMAGE}
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::EnableSrvRecords=false update \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::EnableSrvRecords=false install -y --no-install-recommends --only-upgrade zlib1g libzstd1 \
-    && dpkg-query -W zlib1g | grep -F '1:1.3.dfsg+really1.3.1-1+deb13u1' \
-    && dpkg-query -W libzstd1 | grep -F '1.5.7+dfsg-1+deb13u1' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge '1:1.3.dfsg+really1.3.1-1+deb13u1' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge '1.5.7+dfsg-1+deb13u1' \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --no-create-home --shell /usr/sbin/nologin --uid 10001 duel
 USER duel
