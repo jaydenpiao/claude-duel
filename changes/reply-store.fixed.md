@@ -1,0 +1,1 @@
+- Spend ledger: kept provider replies moved out of the `SpendLedger` port into a `ReplyStore` port (`FileReplyStore`). The ledger now only counts money (`charged(key)`), the reply store holds the text; a kept reply without its charge line is never reused. Same on-disk layout (`replies/<key>.json`).
