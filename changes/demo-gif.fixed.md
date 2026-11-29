@@ -1,0 +1,1 @@
+- README demo GIF re-rendered from main (M64): `docs/duplicate.tape` plays fake skills 1 vs 3 (decisive under the ladder preset; 2 vs 3 had become a 0-0 draw since #315) and drops the obsolete run-cap comment. A test checks the stronger fake bot wins boards in ladder mode.
