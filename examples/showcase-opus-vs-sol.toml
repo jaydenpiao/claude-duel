@@ -1,8 +1,9 @@
-# Showcase match (2026-11-28): one cross-vendor duplicate match, ladder scoring and caps, effort high, hard-capped
-# at $9 (the $10 budget). Ran as `duel ladder examples/showcase-opus-vs-sol.toml --ladder-id show-1`: calibrated
-# $6.23, actual $4.74. NOTE: with 5 boards the fixed-board margin test can never reach p <= 0.035 (the smallest
-# sign-flip p at n=5 is 0.0625), so the result was "inconclusive" by construction although Sol won every board.
-# Use boards >= 6 (p 0.031 at 6 unanimous boards) for a verdict.
+# Record of the 2026-11-28 showcase match `show-1` (do not change `boards = 5`: that is what ran).
+# One cross-vendor duplicate match, ladder scoring and caps, effort high, hard-capped at $9 (the $10 budget).
+# Ran as `duel ladder examples/showcase-opus-vs-sol.toml --ladder-id show-1`: calibrated $6.23, actual $4.74.
+# With 5 boards the fixed-board margin test can never reach p <= 0.035 (the smallest sign-flip p at n=5 is 0.0625),
+# so the result was "inconclusive" by construction although Sol won every board. For a new run that can call a
+# winner, pass `--boards 6` or more (p 0.031 at 6 unanimous boards).
 run_date = "2026-11-20"
 
 [sides]

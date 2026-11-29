@@ -19,7 +19,7 @@ more than the budget. Run it only when that money is available. Numbers come fro
 - **Seat balance:** the Luna-vs-Luna mirror went 19-15 with a seat effect of +7.0 points a board (t 1.1, sign test
   p 0.49). Pooled over 195 scored run-4 boards: +2.3 a board (t 1.25, p 0.88). Across runs the mirror sign flips
   (+9.5, +23.5, -19.3, +7.0). The earlier +3.75 (p 0.058) disappeared with more boards; scripted equal bots show no
-  seat effect either. Verdict: noise from keystone swings, no engine bug (details: seat-bias note in the review repo).
+  seat effect either. Verdict: noise from keystone swings, no engine bug.
 - **Mean tokens per call at effort high (run 4):** Haiku in 1195 / out 3752, Luna in 690 / out 1546. Re-pinning the
   calibration with them moves `ladder-final` from $585.79 to $585.14 (worst case unchanged).
 - **Cost of the pilot in total:** $6.54 ledgered of the $15 cap.
@@ -31,7 +31,7 @@ more than the budget. Run it only when that money is available. Numbers come fro
 Chosen as the strongest cross-vendor pairing that fits the $10 budget: calibrated $6.23 for 5 boards, hard cap $9.
 Spend guards stopped at $9.50 (SIGINT) and $9.90 (kill); neither was needed. Actual cost **$4.74** (Opus $4.08, Sol $0.66).
 
-| board | boards diff (Opus - Sol) | Opus attack truncated |
+| board | margin (Opus − Sol), clipped | Opus attack truncated |
 |---|---|---|
 | 1, 2, 3, 5 | -60 (clipped; Sol took the max) | no |
 | 4 | -60 | 2 |
@@ -45,6 +45,8 @@ Spend guards stopped at $9.50 (SIGINT) and $9.90 (kill); neither was needed. Act
   against Sol's 2.3k, which is why Opus cost 6x Sol. Board 4 alone cost $2.31.
 - **Highlight:** [docs/show-1.gif](../show-1.gif) (the cast sped up 4x; contains no keys, checked by regex and by
   comparing the literal keys).
+- **Spend on these runs** (pilots + showcase) is $11.28 ledgered, on top of the ~$18.67 already used through the
+  Nov 1 demos, so about $30 on real models in total. The $11.28 stayed inside the $15 pilot and $10 showcase caps.
 
 ## Reproduce
 ```bash

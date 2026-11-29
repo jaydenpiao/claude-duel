@@ -45,7 +45,7 @@ To use OpenAI, set `provider = "openai"` on the agents in a config file, as in `
 ![`duel duplicate` on the fake provider: mirrored boards, record, verdict, verified](docs/duplicate.gif)
 
 ## Real-model results (2026-11-28)
-Spend so far: about $11.3 on real models, all inside the owner's caps. Full write-up, caps and how to reproduce: [docs/runs/2026-11-28-pilots-and-showcase.md](docs/runs/2026-11-28-pilots-and-showcase.md).
+Spend so far: about $30 on real models ($18.67 through the Nov 1 demos, then $6.54 on the 2026-11-28 pilots and $4.74 on the showcase). The $11.3 on these later runs stayed inside the owner's caps. Full write-up, caps and how to reproduce: [docs/runs/2026-11-28-pilots-and-showcase.md](docs/runs/2026-11-28-pilots-and-showcase.md).
 
 | run | pairing | boards | result | cost |
 |---|---|---|---|---|
