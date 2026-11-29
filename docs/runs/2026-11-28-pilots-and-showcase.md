@@ -2,7 +2,7 @@
 
 Everything here is the ladder preset (arena units, one challenge per side, stakes and keystone), effort `high`,
 ladder per-call caps (build 24000, allocate 2000, attack 14000 units, 3 tries). The full `ladder-final` ladder (8
-models, 34 boards a pairing) was **not run**: its calibrated estimate is **$585.79** (worst case $2935.07, caps $675),
+models, 34 boards a pairing) was **not run**: its calibrated estimate is **$585.79** (worst case $2936.62, caps $675),
 more than the budget. Run it only when that money is available. Numbers come from `duel`'s own event logs and ledger.
 
 ## Pilot: claude-haiku-5-5 vs gpt-6-luna (cheapest pair)

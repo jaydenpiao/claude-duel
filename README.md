@@ -55,7 +55,7 @@ Spend so far: about $30 on real models ($18.67 through the Nov 1 demos, then $6.
 
 Attack-reply truncation fell from 20.8% to 8.3% (Haiku) and 3.9% (Luna) after one vendor-neutral attack cap. **The full
 `ladder-final` ladder (8 models, 34 boards a pairing) has not been run:** its calibrated estimate is $585.79 (worst case
-$2935.07, ladder cap $675).
+$2936.62, ladder cap $675).
 
 ![Highlights of the Opus 5.5 vs Sol 6.2 showcase match (4x speed)](docs/show-1.gif)
 
