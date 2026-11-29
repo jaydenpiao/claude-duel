@@ -136,3 +136,19 @@ def test_every_openai_model_has_an_explicit_cache_decision() -> None:
             read, write = m
             assert read in {0.05, 0.1}
             assert write == CACHE_WRITE_MULT
+
+
+@pytest.mark.parametrize(
+    ("model", "rates", "read"),
+    [
+        ("gpt-6-luna", (0.10, 0.50), 0.1),
+        ("gpt-6.1-terra", (1.00, 5.00), 0.05),
+        ("gpt-6.2-sol", (2.00, 10.00), 0.05),
+        ("gpt-6.2-astra", (8.00, 40.00), 0.05),
+    ],
+)
+def test_listed_openai_models_keep_list_rates_and_cache_mults(
+    model: str, rates: tuple[float, float], read: float
+) -> None:
+    assert list_rates(DEFAULT_PRICES[model]) == rates
+    assert cache_mults(DEFAULT_PRICES[model]) == (read, CACHE_WRITE_MULT)
