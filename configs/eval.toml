@@ -4,6 +4,6 @@
 allow_premium = true
 
 [budget]
-# $21.06 already in the ledger before the pilot (2026-11-26) + $15 pilot and controls + 2 x $675 ladder_max_usd = $1386.06
+# $21.06 already in the ledger before the pilot (2026-11-26) + $15 pilot and controls + 2 x $675 ladder_max_usd = $1386.06, plus ~$64 headroom to the $1450 cap
 lifetime_max_usd = 1450.0
 key_limit_usd = 1450.0
