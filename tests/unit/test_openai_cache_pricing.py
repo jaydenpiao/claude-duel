@@ -15,6 +15,9 @@ from claude_duel.app.budget import (
     REQUEST_FRAMING_TOKENS,
     BudgetLimits,
     CostBudget,
+    cache_mults,
+    list_rates,
+    vendor_of,
 )
 from claude_duel.app.estimate import agent_usd, estimate
 from claude_duel.domain.models import Rules
@@ -68,7 +71,7 @@ def test_a_model_without_a_known_read_rate_pays_full_input_for_reads(tmp_path: P
 def test_no_cache_fields_cost_is_unchanged(tmp_path: Path) -> None:
     budget = _budget(tmp_path / "l.jsonl")
     c = Completion(text="", input_tokens=1000, output_tokens=100)
-    pin, pout = DEFAULT_PRICES["gpt-6.2-sol"]
+    pin, pout = list_rates(DEFAULT_PRICES["gpt-6.2-sol"])
     assert budget.cost("gpt-6.2-sol", c) == pytest.approx((1000 * pin + 100 * pout) / 1e6)
 
 
@@ -77,7 +80,7 @@ def test_reservation_and_kept_timeout_price_openai_input_as_a_cache_write(
     tmp_path: Path, model: str, mult: float
 ) -> None:
     budget = _budget(tmp_path / "l.jsonl")
-    pin, pout = DEFAULT_PRICES[model]
+    pin, pout = list_rates(DEFAULT_PRICES[model])
     worst = (IN * pin * mult + 1000 * pout) / 1e6
     rid = budget.reserve("m1", model, REQ)
     assert budget._ledger.total_usd() == pytest.approx(worst)
@@ -85,7 +88,9 @@ def test_reservation_and_kept_timeout_price_openai_input_as_a_cache_write(
 
 
 def test_worst_case_estimate_prices_openai_input_at_the_write_rate(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(DEFAULT_PRICES, "gpt-6.2-sol", (1.0, 0.0))  # input-only prices, same on both vendors
+    monkeypatch.setitem(
+        DEFAULT_PRICES, "gpt-6.2-sol", (1.0, 0.0, 0.05, CACHE_WRITE_MULT)
+    )  # input-only prices, same on both vendors
     monkeypatch.setitem(DEFAULT_PRICES, "claude-sonnet-5-5", (1.0, 0.0))
     rules = Rules()
     worst_openai, worst_anthropic = agent_usd(rules, "gpt-6.2-sol"), agent_usd(rules, "claude-sonnet-5-5")
@@ -96,20 +101,38 @@ def test_worst_case_estimate_prices_openai_input_at_the_write_rate(monkeypatch: 
 
 
 def test_cache_counts_over_the_input_are_clamped_within_the_reservation(tmp_path: Path) -> None:
-    """S20-3: an anomalous usage (cached = written = input) is billed as all-written at most."""
+    """S20-3: an anomalous usage (cached = written = input) is billed as all-written at most (writes are dearer)."""
     budget = _budget(tmp_path / "l.jsonl")
     pin = DEFAULT_PRICES["gpt-5.6-sol"][0]
     odd = Completion(text="", input_tokens=1000, output_tokens=0, cached_input_tokens=1000, cache_write_tokens=1000)
-    assert budget.cost("gpt-5.6-sol", odd) == pytest.approx(1000 * 0.1 * pin / 1e6)
+    assert budget.cost("gpt-5.6-sol", odd) == pytest.approx(1000 * CACHE_WRITE_MULT * pin / 1e6)
     writes = Completion(text="", input_tokens=1000, output_tokens=0, cache_write_tokens=5000)
     assert budget.cost("gpt-5.6-sol", writes) == pytest.approx(1000 * CACHE_WRITE_MULT * pin / 1e6)
 
 
 def test_duel_estimate_prices_openai_input_at_the_write_rate(monkeypatch: pytest.MonkeyPatch) -> None:
     """S20-2: the per-match ``estimate()`` (``duel estimate``) uses the same worst input rate as ``agent_usd``."""
-    monkeypatch.setitem(DEFAULT_PRICES, "gpt-6.2-sol", (1.0, 0.0))
+    monkeypatch.setitem(DEFAULT_PRICES, "gpt-6.2-sol", (1.0, 0.0, 0.05, CACHE_WRITE_MULT))
     monkeypatch.setitem(DEFAULT_PRICES, "claude-sonnet-5-5", (1.0, 0.0))
     rules, limits = Rules(), BudgetLimits(match_max_usd=1e9)
     openai, anthropic = estimate(rules, "gpt-6.2-sol", limits), estimate(rules, "claude-sonnet-5-5", limits)
     assert anthropic.usd > 0
     assert openai.usd == pytest.approx(anthropic.usd * CACHE_WRITE_MULT)
+
+
+def test_every_openai_model_has_an_explicit_cache_decision() -> None:
+    """Every OpenAI allowlisted model either has pinned (read, write) multipliers or is a documented 2-tuple
+    (mini/nano: no pinned cache rate, cache tokens bill as uncached)."""
+    older = {"gpt-5-nano", "gpt-4o-mini", "gpt-5-mini", "gpt-4.1-mini"}
+    for model, row in DEFAULT_PRICES.items():
+        if vendor_of(model) != "openai":
+            assert cache_mults(row) is None
+            continue
+        m = cache_mults(row)
+        if model in older:
+            assert m is None
+        else:
+            assert m is not None
+            read, write = m
+            assert read in {0.05, 0.1}
+            assert write == CACHE_WRITE_MULT
