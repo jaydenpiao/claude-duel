@@ -47,3 +47,8 @@ declines an attack spends that try and may still capture on a later one; if it
 never captures, the defense award still pays. Old logs replay and rescore
 unchanged. Real-model spend is unchanged until a match is actually run; this ADR
 adds no vendor calls.
+
+Addendum (S17-3, S18-5): OpenAI's account-level `cyber_policy` block is not a model refusal, but in the ladder a
+first block on an attack call is scored like one: the try is spent at $0 (no output, no stake or clock debit) and
+never forfeits. A vendor's second block in a ladder step, or a block on any non-attack call, stops the step at once
+and pauses the ladder (`ladder_paused`); the step's decided boards are kept and the next run resumes it.

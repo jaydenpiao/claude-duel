@@ -22,7 +22,8 @@ class Attacker:
     def complete(self, request: CompletionRequest) -> Completion:
         if request.purpose == "allocate":
             out = self.fake.complete(request)
-            return out.model_copy(update={"text": json.dumps({"stakes": [6000], "keystone": 0})})
+            stake = preset("ladder").ledger.min_alloc  # type: ignore[union-attr]
+            return out.model_copy(update={"text": json.dumps({"stakes": [stake], "keystone": 0})})
         out = self.fake.complete(request)
         if request.purpose == "attack":
             return out.model_copy(update={"output_tokens": min(OUT, request.max_tokens)})
