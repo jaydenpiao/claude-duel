@@ -230,7 +230,10 @@ def play_ladder(
         while not state.done():
             n = len(state.steps) + 1
             a, b = state.next_pair()
-            if spent.spent_usd(f"{ladder_id}-") + basis_usd(cfg, a, b) > cfg.budget.ladder_max_usd:
+            # A resumed step already spent part of its basis; count only what is left of it, or the step's own spend
+            # is counted twice and a half-run step can never resume (run 4 c200 shards, 2026-11-28).
+            here = spent.spent_usd(f"{state.step_id(n)}-")
+            if spent.spent_usd(f"{ladder_id}-") + max(0.0, basis_usd(cfg, a, b) - here) > cfg.budget.ladder_max_usd:
                 append(
                     log,
                     ladder_id,

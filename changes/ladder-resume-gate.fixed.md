@@ -1,0 +1,1 @@
+- A half-run ladder step now resumes when the rest of its basis fits `ladder_max_usd`; the step-start gate no longer counts the step's own spend twice.
