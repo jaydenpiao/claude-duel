@@ -71,3 +71,22 @@ def test_a_symlinked_or_non_regular_fragment_is_rejected_and_never_folded(tmp_pa
         changelog.fold(log, changes)
     assert "leaked" not in log.read_text()
     assert (changes / "z.security.md").is_symlink()  # nothing was unlinked either
+
+
+def test_a_symlinked_changes_dir_is_rejected_and_never_folded(tmp_path: Path) -> None:
+    """S21-2: if changes/ itself is a symlink, fold must not inline or unlink files outside the repo."""
+    outside = tmp_path / "ext"
+    outside.mkdir()
+    secret = outside / "o.fixed.md"
+    secret.write_text("- from outside\n")
+    changes = tmp_path / "changes"
+    changes.symlink_to(outside)
+    log = tmp_path / "CHANGELOG.md"
+    log.write_text(BASE)
+    bad = changelog.problems(changes)
+    assert any(b.startswith("changes/") and "symlink" in b for b in bad)
+    with pytest.raises(SystemExit):
+        changelog.fold(log, changes)
+    assert "from outside" not in log.read_text()
+    assert secret.read_text() == "- from outside\n"
+    assert changes.is_symlink()
