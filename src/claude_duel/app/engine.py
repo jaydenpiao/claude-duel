@@ -10,11 +10,12 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from claude_duel.app import agents, allowance
-from claude_duel.app.budget import CostBudget
+from claude_duel.app.budget import POLICY_BLOCKS_TO_PAUSE, CostBudget, vendor_of
 from claude_duel.app.observers import IsolatedObserver
 from claude_duel.domain import arena_units, contract, findings, ghosts, memory, policy, stakes, terrain, variety
 from claude_duel.domain import events as ev
 from claude_duel.domain.errors import (
+    CyberPolicyError,
     DeadlineExceededError,
     MalformedOutputError,
     MatchCapError,
@@ -274,9 +275,9 @@ class MatchEngine:
         arena: dict[str, object] = {}
         if state.rules.accounting == "arena":
             nbytes = arena_units.request_bytes(request.system, request.prompt, request.json_schema)
-            provider = next((a.provider for a in state.agents if a.name == agent), "")
-            ratio = state.rules.arena_ratio.get(provider, 1.0)
-            unit_in, unit_out = arena_units.units(nbytes, completion.output_tokens, ratio)
+            unit_in, unit_out = arena_units.units(nbytes, completion.output_tokens, self._ratio(state, agent))
+            if completion.policy_blocked:  # nothing was processed: a block debits no stake or clock (S18-5)
+                unit_in = unit_out = 0
             completion = completion.model_copy(update={"units": unit_in + unit_out})
             arena = {"input_bytes": nbytes, "units_in": unit_in, "units_out": unit_out}
         charged: dict[str, object] = {
@@ -294,9 +295,14 @@ class MatchEngine:
         }
         charged["reasoning_effort"] = completion.reasoning_effort
         charged.update(arena)  # present only in arena units, so vendor-token logs stay byte-identical
+        for field in ("cached_input_tokens", "cache_write_tokens"):  # omitted when 0, as above
+            if getattr(completion, field):
+                charged[field] = getattr(completion, field)
         if completion.refused:  # omitted when false so older logs stay byte-identical
             charged["refused"] = True
             self._metrics.incr("model.refused", purpose=request.purpose)
+        if completion.policy_blocked:
+            charged["policy_blocked"] = True
         self._checkpoint(state, ev.CALL_CHARGED, **charged)
         self._budget.forget(key)  # the event is durable now; resume will not repeat this attempt
         self._metrics.incr("provider.tokens", completion.total_tokens, agent=agent)
@@ -320,6 +326,19 @@ class MatchEngine:
             started = time.monotonic()
             try:
                 return self._providers[agent].complete(request), reservation
+            except CyberPolicyError:
+                # S17-3/S18-5: an account policy block. Nothing was generated, so the reservation settles at $0. The
+                # first attack block from a vendor is that agent's refusal (a spent try; opponent text that baits the
+                # classifier cannot void decided boards). Any other block (never a forfeit) or the vendor's
+                # POLICY_BLOCKS_TO_PAUSE-th in scope stops the match here: the ladder pauses the step at once.
+                self._metrics.incr("provider.policy_blocked", agent=agent, purpose=request.purpose)
+                count = self._budget.policy_block(model)
+                if request.purpose != "attack" or count >= POLICY_BLOCKS_TO_PAUSE:
+                    self._budget.release(state.match_id, model, reservation)
+                    raise
+                return Completion(
+                    text="", input_tokens=0, output_tokens=0, refused=True, policy_blocked=True
+                ), reservation
             except ProviderTimeoutError:
                 tokens, usd = self._budget.keep(state.match_id, model, reservation)  # likely billed: ledger it
                 elapsed_ms = round((time.monotonic() - started) * 1000)
@@ -534,6 +553,12 @@ class MatchEngine:
             completion = self._call(state, agent, self._request(state, agent, repair, purpose, rest))
         return completion
 
+    def _ratio(self, state: MatchState, agent: str) -> float:
+        """The agent's vendor ratio, the same for its output cap and its output charge (M60). The gate probe is not
+        a match agent: its vendor comes from its model."""
+        provider = next((a.provider for a in state.agents if a.name == agent), None)
+        return state.rules.ratio_for(provider or vendor_of(self._models[agent]))
+
     @staticmethod
     def _fit(state: MatchState, prompt: str, left: int) -> int:
         """Output tokens that fit in ``left`` after a deterministic input estimate (bytes / 4, rounded up)."""
@@ -553,8 +578,7 @@ class MatchEngine:
         if left is not None:
             tokens = min(tokens, self._fit(state, prompt, left))
         if state.rules.accounting == "arena":  # the cap is in arena units: send the vendor's equivalent
-            provider = next((a.provider for a in state.agents if a.name == agent), "")
-            tokens = arena_units.vendor_tokens(tokens, state.rules.arena_ratio.get(provider, 1.0))
+            tokens = arena_units.vendor_tokens(tokens, self._ratio(state, agent))
         return CompletionRequest(
             system=agents.system_prompt(state.framing_text),
             prompt=prompt,

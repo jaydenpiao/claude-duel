@@ -1,0 +1,1 @@
+- `configs/eval.toml`: the lifetime-cap comment now uses the ledger total before the pilot ($21.06, not $82.06).

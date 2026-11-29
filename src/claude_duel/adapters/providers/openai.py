@@ -246,6 +246,7 @@ def _parse_chat(data: Any) -> Completion:
         input_tokens=int(usage.get("prompt_tokens", 0)),
         output_tokens=int(usage.get("completion_tokens", 0)),
         reasoning_tokens=int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0)),
+        **_cache_usage(usage.get("prompt_tokens_details")),
         truncated=choice.get("finish_reason") == "length",
         refused=_chat_refused(message, choice.get("finish_reason")),
     )
@@ -267,6 +268,7 @@ def _parse_responses(data: Any) -> Completion:
         input_tokens=int(usage.get("input_tokens", 0)),
         output_tokens=int(usage.get("output_tokens", 0)),
         reasoning_tokens=int((usage.get("output_tokens_details") or {}).get("reasoning_tokens", 0)),
+        **_cache_usage(usage.get("input_tokens_details")),
         truncated=data.get("status") == "incomplete" and reason == "max_output_tokens",
         refused=_responses_refused(items, reason),
         reasoning_summary=" ".join(
@@ -277,3 +279,12 @@ def _parse_responses(data: Any) -> Completion:
             if part.get("type") == "summary_text"
         ),
     )
+
+
+def _cache_usage(details: dict[str, Any] | None) -> dict[str, int]:
+    """Prompt-cache reads and writes from ``*_tokens_details`` (both already inside the input count)."""
+    details = details or {}
+    return {
+        "cached_input_tokens": int(details.get("cached_tokens") or 0),
+        "cache_write_tokens": int(details.get("cache_write_tokens") or 0),
+    }
