@@ -159,8 +159,9 @@ class CostBudget:
         # made. The caller sets these per ladder step; empty means none.
         self.hard_caps: tuple[SpendCap, ...] = ()
         self._reserved: dict[str, tuple[int, int]] = {}  # reservation id -> (input, output) tokens it covers
-        # cyber_policy blocks per vendor in this scope (the ladder resets it per step): the first attack block is a
-        # spent try, the POLICY_BLOCKS_TO_PAUSE-th stops the step so a limited org is not called again (S18-5)
+        # cyber_policy blocks per vendor in this scope. The rule applies to every match: the first attack block is a
+        # spent try, the POLICY_BLOCKS_TO_PAUSE-th (or any non-attack block) stops the match so a limited org is not
+        # called again (S18-5). play_ladder resets this per step; outside a ladder the count is per process.
         self.policy_blocks: dict[str, int] = {}
 
     def reset_policy_blocks(self) -> None:

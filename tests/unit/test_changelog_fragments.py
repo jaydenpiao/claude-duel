@@ -37,8 +37,8 @@ def test_fold_files_fragments_under_their_sections_in_order(tmp_path: Path) -> N
     (changes / "a-one.fixed.md").write_text("- first fix\n  continued\n")
     (changes / "sec.security.md").write_text("- a security note\n")
     assert changelog.fold(log, changes) == 3
-    assert log.read_text() == (
-        "# Changelog\n\n## [Unreleased]\n\n### Security\n- a security note\n"
+    assert log.read_text(encoding="utf-8") == (
+        "# Changelog\n\n## [Unreleased]\n\n### Security\n- a security note\n\n"
         "### Fixed\n- first fix\n  continued\n- second fix\n- old fix\n\n## [0.1.0]\n- first\n"
     )
     assert [p.name for p in changes.iterdir()] == ["README.md"]
@@ -50,3 +50,19 @@ def test_bad_fragments_are_reported(tmp_path: Path) -> None:
     (tmp_path / "ok.misc.md").write_text("- x\n")
     (tmp_path / "prose.fixed.md").write_text("not a bullet\n")
     assert len(changelog.problems(tmp_path)) == 3
+
+
+def test_fold_keeps_preamble_and_blank_lines_between_headings(tmp_path: Path) -> None:
+    """A blank line stays before each ### heading (Keep a Changelog), and prose under Unreleased is not dropped."""
+    log, changes = tmp_path / "CHANGELOG.md", tmp_path / "changes"
+    changes.mkdir()
+    log.write_text(
+        "# Changelog\n\n## [Unreleased]\n\nA note above the headings.\n\n### Fixed\n- old fix\n\n## [0.1.0]\n- first\n",
+        encoding="utf-8",
+    )
+    (changes / "README.md").write_text("not a fragment")
+    (changes / "a-one.added.md").write_text("- a new thing\n")
+    assert changelog.fold(log, changes) == 1
+    text = log.read_text(encoding="utf-8")
+    assert "A note above the headings.\n\n### Added\n- a new thing\n\n### Fixed\n- old fix\n" in text
+    assert "\n\n### " in text

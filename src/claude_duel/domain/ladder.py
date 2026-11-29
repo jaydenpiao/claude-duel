@@ -23,7 +23,7 @@ LADDER_CREATED, STEP_FINISHED, LADDER_CAPPED = "ladder_created", "step_finished"
 # human, resumable (never a verdict)
 LADDER_PAUSED = "ladder_paused"
 LADDER_SCHEMA_VERSION = 1  # Event.v of ladder events, versioned apart from match events
-# A pairing a vendor policy block (OpenAI cyber_policy) stopped: no verdict, excluded from claims; the ladder goes on.
+# A pairing a vendor policy block (OpenAI cyber_policy) stopped (legacy logs before S18-5): no verdict, excluded from claims; the ladder goes on.
 StepResult = Result | Literal["blocked"]
 
 

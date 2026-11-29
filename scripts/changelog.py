@@ -41,6 +41,7 @@ def fold(changelog: Path, changes: Path) -> int:
     text = changelog.read_text(encoding="utf-8")
     head, rest = text.split("## [Unreleased]\n", 1)
     unreleased, sep, older = rest.partition("\n## [")
+    preamble: list[str] = []
     blocks: dict[str, list[str]] = {}
     current = ""
     for line in unreleased.strip("\n").splitlines():
@@ -49,16 +50,18 @@ def fold(changelog: Path, changes: Path) -> int:
             blocks.setdefault(current, [])
         elif current:
             blocks[current].append(line)
+        elif line.strip():
+            preamble.append(line)  # keep prose between ## [Unreleased] and the first ### (do not drop it)
     done = fragments(changes)
     for p in reversed(done):  # reversed + insert at 0 keeps fragment order (sorted by name) at the section top
         section = SECTIONS[[s.lower() for s in SECTIONS].index(p.name.split(".")[-2])]
         body = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         blocks[section] = body + blocks.get(section, [])
     order = [s for s in SECTIONS if s in blocks] + [s for s in blocks if s not in SECTIONS]
-    out = "\n".join(f"### {s}\n" + "\n".join(ln for ln in blocks[s] if ln.strip()) for s in order)
-    changelog.write_text(
-        f"{head}## [Unreleased]\n\n{out}\n{sep}{older}" if sep else f"{head}## [Unreleased]\n\n{out}\n"
-    )
+    out = "\n\n".join(f"### {s}\n" + "\n".join(ln for ln in blocks[s] if ln.strip()) for s in order)
+    pre = ("\n".join(preamble) + "\n\n") if preamble else ""
+    text = f"{head}## [Unreleased]\n\n{pre}{out}\n"
+    changelog.write_text(f"{text}{sep}{older}" if sep else text, encoding="utf-8")
     for p in done:
         p.unlink()
     return len(done)
