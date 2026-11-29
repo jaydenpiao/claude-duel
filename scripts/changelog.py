@@ -22,8 +22,19 @@ def fragments(changes: Path) -> list[Path]:
 
 
 def problems(changes: Path) -> list[str]:
+    if changes.is_symlink():  # S21-2: a symlinked changes/ dir would otherwise be followed and folded
+        return ["changes/: must be a regular directory (no symlinks)"]
     bad = []
+    base = changes.resolve() if changes.exists() else changes
     for p in fragments(changes):
+        if p.is_symlink() or not p.is_file():  # S20-1: never follow a link out of changes/ into the fold
+            bad.append(f"{p.name}: must be a regular file (no symlinks)")
+            continue
+        try:
+            p.resolve().relative_to(base)
+        except ValueError:
+            bad.append(f"{p.name}: must resolve under the changes directory")
+            continue
         if not NAME.match(p.name):
             bad.append(f"{p.name}: name must be <slug>.<section>.md, section one of {[s.lower() for s in SECTIONS]}")
             continue
@@ -69,6 +80,9 @@ def fold(changelog: Path, changes: Path) -> int:
 
 def main(argv: list[str]) -> int:
     changes, changelog = ROOT / "changes", ROOT / "CHANGELOG.md"
+    if changes.is_symlink() or (changes.exists() and changes.resolve() != ROOT.resolve() / "changes"):
+        print("changes/: must be the repository's changes directory (no symlinks)")
+        return 1
     if argv[1:] == ["check"]:
         bad = problems(changes)
         print("\n".join(bad) or "changes ok")

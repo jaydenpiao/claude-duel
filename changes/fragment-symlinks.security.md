@@ -1,0 +1,2 @@
+- `scripts/changelog.py` rejects symlinked and non-regular fragments in `check` and `fold` (S20-1).
+- `scripts/changelog.py` also rejects a symlinked `changes/` directory and requires resolved fragment paths to stay under it (S21-2).
