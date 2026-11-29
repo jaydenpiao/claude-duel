@@ -274,8 +274,7 @@ class MatchEngine:
         self._metrics.timing("provider.seconds", elapsed, agent=agent, purpose=request.purpose)
         arena: dict[str, object] = {}
         if state.rules.accounting == "arena":
-            nbytes = arena_units.request_bytes(request.system, request.prompt, request.json_schema)
-            unit_in, unit_out = arena_units.units(nbytes, completion.output_tokens, self._ratio(state, agent))
+            nbytes, unit_in, unit_out = self._units(state, agent, request, completion.output_tokens)
             if completion.policy_blocked:  # nothing was processed: a block debits no stake or clock (S18-5)
                 unit_in = unit_out = 0
             completion = completion.model_copy(update={"units": unit_in + unit_out})
@@ -312,13 +311,19 @@ class MatchEngine:
                 f"deadline: {state.usage.elapsed_ms / 1000:.1f}s of provider time >= {state.rules.match_deadline_s}s"
             )
 
-    @staticmethod
-    def _reserved_units(state: MatchState, agent: str, request: CompletionRequest) -> int:
+    def _units(
+        self, state: MatchState, agent: str, request: CompletionRequest, out_tokens: int
+    ) -> tuple[int, int, int]:
+        """Request bytes and arena in/out units at the agent's vendor ratio, shared by charges and
+        kept timeouts (M65)."""
+        nbytes = arena_units.request_bytes(request.system, request.prompt, request.json_schema)
+        unit_in, unit_out = arena_units.units(nbytes, out_tokens, self._ratio(state, agent))
+        return nbytes, unit_in, unit_out
+
+    def _reserved_units(self, state: MatchState, agent: str, request: CompletionRequest) -> int:
         """A kept timeout's reservation in arena units (request bytes / 4 in, max_tokens out at the vendor's ratio),
         so match_max_tokens and per-agent token wallets never mix vendor tokens with units (S19-1)."""
-        nbytes = arena_units.request_bytes(request.system, request.prompt, request.json_schema)
-        provider = next((a.provider for a in state.agents if a.name == agent), "")
-        unit_in, unit_out = arena_units.units(nbytes, request.max_tokens, state.rules.arena_ratio.get(provider, 1.0))
+        _nbytes, unit_in, unit_out = self._units(state, agent, request, request.max_tokens)
         return unit_in + unit_out
 
     def _try_call(
