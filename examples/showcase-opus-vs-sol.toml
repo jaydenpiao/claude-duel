@@ -1,0 +1,25 @@
+# Showcase match (2026-11-28): one cross-vendor duplicate match, ladder scoring and caps, effort high, hard-capped
+# at $9 (the $10 budget). Ran as `duel ladder examples/showcase-opus-vs-sol.toml --ladder-id show-1`: calibrated
+# $6.23, actual $4.74. NOTE: with 5 boards the fixed-board margin test can never reach p <= 0.035 (the smallest
+# sign-flip p at n=5 is 0.0625), so the result was "inconclusive" by construction although Sol won every board.
+# Use boards >= 6 (p 0.031 at 6 unanimous boards) for a verdict.
+run_date = "2026-11-20"
+
+[sides]
+a = ["claude-opus-5-5"]
+b = ["gpt-6.2-sol"]
+
+[match]
+boards = 5
+
+[budget]
+match_max_usd = 9.0
+ladder_max_usd = 9.0
+basis = "calibrated"
+
+[caps]  # = ladder-final's per-call caps
+build = 24000
+allocate = 2000
+attack = 14000
+max_attempts = 3
+effort = "high"

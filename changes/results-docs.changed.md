@@ -1,0 +1,1 @@
+- README and docs/runs now carry the real-model results (pilots 1-4, the Opus 5.5 vs Sol 6.2 showcase, how to reproduce) and say the full ladder-final run (calibrated $585.79) was not done; adds `examples/showcase-opus-vs-sol.toml`.

@@ -1,0 +1,58 @@
+# 2026-11-28 real-model pilots 1-4 and the Opus 5.5 vs Sol 6.2 showcase
+
+Everything here is the ladder preset (arena units, one challenge per side, stakes and keystone), effort `high`,
+ladder per-call caps (build 24000, allocate 2000, attack 14000 units, 3 tries). The full `ladder-final` ladder (8
+models, 34 boards a pairing) was **not run**: its calibrated estimate is **$585.79** (worst case $2935.07, caps $675),
+more than the budget. Run it only when that money is available. Numbers come from `duel`'s own event logs and ledger.
+
+## Pilot: claude-haiku-5-5 vs gpt-6-luna (cheapest pair)
+| run | what | result | spend |
+|---|---|---|---|
+| 1, 2 | stopped on purpose (timeouts swallowed by the retry layer, S17-1; unpriced floor, S17-2) | no verdict | $0.25 + $1.25 (+ up to ~$0.72 unledgered, run 1) |
+| 3 | 2 pilots + mirror + 8 control shards | Luna won all 10 Haiku-Luna ladders, boards 69-9 (3 ties); Haiku attack truncation 45/216 (20.8%), Luna 3/202 | $1.57 |
+| 4 | after the one-cap fix (#336): 2 pilots, Luna mirror, 8 control shards | **Luna won both pilots** (r1 boards 3-30-1, r2 8-21-5); `ladder-compare`: agree | $3.46 |
+
+- **Repeat agreement (run 4):** both 34-board pilots ranked Luna above Haiku, so the two runs agree.
+- **Truncation (run 4 attack calls):** Haiku 34/410 (8.3%, was 20.8%), Luna 19/491 (3.9%). The cap is vendor-neutral
+  (14000 units, about p95 of Haiku's attack replies in run 3) and `min_try_units` is 15000 so a try always has room.
+  No provider timeouts, refusals or policy blocks.
+- **Seat balance:** the Luna-vs-Luna mirror went 19-15 with a seat effect of +7.0 points a board (t 1.1, sign test
+  p 0.49). Pooled over 195 scored run-4 boards: +2.3 a board (t 1.25, p 0.88). Across runs the mirror sign flips
+  (+9.5, +23.5, -19.3, +7.0). The earlier +3.75 (p 0.058) disappeared with more boards; scripted equal bots show no
+  seat effect either. Verdict: noise from keystone swings, no engine bug (details: seat-bias note in the review repo).
+- **Mean tokens per call at effort high (run 4):** Haiku in 1195 / out 3752, Luna in 690 / out 1546. Re-pinning the
+  calibration with them moves `ladder-final` from $585.79 to $585.14 (worst case unchanged).
+- **Cost of the pilot in total:** $6.54 ledgered of the $15 cap.
+- **Control-200** (8 shards of 25 boards) did not finish: two capped at 5 boards (`projected_over_cap`), the other six
+  froze mid-step when the box was replaced, and the step-start gate then counted the step's own spend twice so it could
+  not resume. Fixed in #344.
+
+## Showcase: claude-opus-5-5 vs gpt-6.2-sol (`examples/showcase-opus-vs-sol.toml`, id `show-1`)
+Chosen as the strongest cross-vendor pairing that fits the $10 budget: calibrated $6.23 for 5 boards, hard cap $9.
+Spend guards stopped at $9.50 (SIGINT) and $9.90 (kill); neither was needed. Actual cost **$4.74** (Opus $4.08, Sol $0.66).
+
+| board | boards diff (Opus - Sol) | Opus attack truncated |
+|---|---|---|
+| 1, 2, 3, 5 | -60 (clipped; Sol took the max) | no |
+| 4 | -60 | 2 |
+
+- **Result: Sol won all 5 boards (-300 summed); the verdict is "inconclusive" by construction.** With 5 boards the
+  margin test cannot reach p <= 0.035 (smallest sign-flip p at n=5 is 0.0625; 6 boards give 0.031). Use 6+ boards.
+- **Captures:** Sol captured **10/10** of Opus's challenges, each on its first try. Opus captured **1/10** of Sol's
+  challenges. Opus staked 0 on 4 of its 10 attacks (its own allocation, "skipped: stake 0", not a fault), spent 13
+  tries on the rest, 9 attack replies were refusals and 4 were truncated (2 on board 4). No policy blocks, no timeouts.
+- **Cost shape:** Opus attack replies averaged 10.8k output tokens (mostly thinking, 184k reasoning tokens in total)
+  against Sol's 2.3k, which is why Opus cost 6x Sol. Board 4 alone cost $2.31.
+- **Highlight:** [docs/show-1.gif](../show-1.gif) (the cast sped up 4x; contains no keys, checked by regex and by
+  comparing the literal keys).
+
+## Reproduce
+```bash
+uv venv && . .venv/bin/activate && uv pip install -e .
+export ANTHROPIC_API_KEY=... OPENAI_API_KEY=... DUEL_SANDBOX=docker DUEL_DOCKER="sudo docker" DUEL_DOCKER_RUNTIME=runsc
+duel --config configs/eval.toml ladder examples/ladder-pilot.toml --dry-run      # $0: worst, typical, calibrated $
+duel --config configs/eval.toml ladder examples/ladder-pilot.toml --ladder-id my-r1 --watch
+duel --config configs/eval.toml ladder-compare my-r1 my-r2                       # run it twice, then compare
+duel --config configs/eval.toml ladder examples/showcase-opus-vs-sol.toml --boards 6 --dry-run
+```
+Re-running an id resumes it. Keys come from the environment only and are never printed or stored.
