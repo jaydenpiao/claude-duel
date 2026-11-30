@@ -15,6 +15,7 @@ from claude_duel.config import Settings
 from claude_duel.domain import duplicate as dp
 from claude_duel.domain.events import initial_state
 from claude_duel.domain.models import AgentSpec, Rules
+from claude_duel.domain.modes import preset
 from claude_duel.observability import InMemoryMetrics
 
 AGENTS = (AgentSpec(name="strong", skill=5), AgentSpec(name="weak", skill=0))
@@ -113,3 +114,16 @@ def test_a_12_board_duplicate_is_not_stopped_by_the_flat_run_call_cap(tmp_path: 
     state = play_duplicate(settings, "rc12", rule, InMemoryMetrics())
     assert state.done()
     assert len(state.boards) == 12
+
+
+@pytest.mark.parametrize(("weak", "strong"), [(1, 3), (0, 3)])
+def test_the_stronger_fake_bot_wins_boards_in_ladder_mode(tmp_path: Path, weak: int, strong: int) -> None:
+    """M64: the README demo (docs/duplicate.tape, skills 1 vs 3, ladder mode) must stay decisive. #315 silently
+    turned the old 2 vs 3 demo into a 0-0 draw; this fails if a rules change does that again."""
+    agents = (AgentSpec(name="ember", skill=weak), AgentSpec(name="frost", skill=strong))
+    settings = Settings(store_dir=tmp_path, sandbox="subprocess", rules=preset("ladder"), agents=agents)
+    state = play_duplicate(
+        settings, "demo", dp.DuplicateRule(boards_min=2, boards_max=2, stop="none"), InMemoryMetrics()
+    )
+    assert any(b.diff < 0 for b in state.boards)  # frost (second agent) wins at least one board
+    assert all(b.diff <= 0 for b in state.boards)  # and ember wins none

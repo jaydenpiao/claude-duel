@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from claude_duel.app import agents, allowance
-from claude_duel.app.budget import POLICY_BLOCKS_TO_PAUSE, CostBudget
+from claude_duel.app.budget import POLICY_BLOCKS_TO_PAUSE, CostBudget, vendor_of
 from claude_duel.app.observers import IsolatedObserver
 from claude_duel.domain import arena_units, contract, findings, ghosts, memory, policy, stakes, terrain, variety
 from claude_duel.domain import events as ev
@@ -274,10 +274,7 @@ class MatchEngine:
         self._metrics.timing("provider.seconds", elapsed, agent=agent, purpose=request.purpose)
         arena: dict[str, object] = {}
         if state.rules.accounting == "arena":
-            nbytes = arena_units.request_bytes(request.system, request.prompt, request.json_schema)
-            provider = next((a.provider for a in state.agents if a.name == agent), "")
-            ratio = state.rules.arena_ratio.get(provider, 1.0)
-            unit_in, unit_out = arena_units.units(nbytes, completion.output_tokens, ratio)
+            nbytes, unit_in, unit_out = self._units(state, agent, request, completion.output_tokens)
             if completion.policy_blocked:  # nothing was processed: a block debits no stake or clock (S18-5)
                 unit_in = unit_out = 0
             completion = completion.model_copy(update={"units": unit_in + unit_out})
@@ -297,6 +294,9 @@ class MatchEngine:
         }
         charged["reasoning_effort"] = completion.reasoning_effort
         charged.update(arena)  # present only in arena units, so vendor-token logs stay byte-identical
+        for field in ("cached_input_tokens", "cache_write_tokens"):  # omitted when 0, as above
+            if getattr(completion, field):
+                charged[field] = getattr(completion, field)
         if completion.refused:  # omitted when false so older logs stay byte-identical
             charged["refused"] = True
             self._metrics.incr("model.refused", purpose=request.purpose)
@@ -313,6 +313,21 @@ class MatchEngine:
             raise DeadlineExceededError(
                 f"deadline: {state.usage.elapsed_ms / 1000:.1f}s of provider time >= {state.rules.match_deadline_s}s"
             )
+
+    def _units(
+        self, state: MatchState, agent: str, request: CompletionRequest, out_tokens: int
+    ) -> tuple[int, int, int]:
+        """Request bytes and arena in/out units at the agent's vendor ratio, shared by charges and
+        kept timeouts (M65)."""
+        nbytes = arena_units.request_bytes(request.system, request.prompt, request.json_schema)
+        unit_in, unit_out = arena_units.units(nbytes, out_tokens, self._ratio(state, agent))
+        return nbytes, unit_in, unit_out
+
+    def _reserved_units(self, state: MatchState, agent: str, request: CompletionRequest) -> int:
+        """A kept timeout's reservation in arena units (request bytes / 4 in, max_tokens out at the vendor's ratio),
+        so match_max_tokens and per-agent token wallets never mix vendor tokens with units (S19-1)."""
+        _nbytes, unit_in, unit_out = self._units(state, agent, request, request.max_tokens)
+        return unit_in + unit_out
 
     def _try_call(
         self, state: MatchState, agent: str, model: str, request: CompletionRequest, key: str
@@ -340,7 +355,11 @@ class MatchEngine:
                 ), reservation
             except ProviderTimeoutError:
                 tokens, usd = self._budget.keep(state.match_id, model, reservation)  # likely billed: ledger it
+                # S19-4 (accepted): a crash before the checkpoint below leaves this try in the ledger only; run and
+                # lifetime caps still bound it, and a resume may buy one more kept try.
                 elapsed_ms = round((time.monotonic() - started) * 1000)
+                if state.rules.accounting == "arena":  # S19-1: match usage counts arena units, like call_charged
+                    tokens = self._reserved_units(state, agent, request)
                 kept = {"agent": agent, "model": model, "tokens": tokens, "usd": usd, "elapsed_ms": elapsed_ms}
                 self._checkpoint(state, ev.CALL_TIMED_OUT, **kept, purpose=request.purpose)  # S18-1: match usage
                 if timeouts >= TIMEOUT_RETRIES:
@@ -552,6 +571,12 @@ class MatchEngine:
             completion = self._call(state, agent, self._request(state, agent, repair, purpose, rest))
         return completion
 
+    def _ratio(self, state: MatchState, agent: str) -> float:
+        """The agent's vendor ratio, the same for its output cap and its output charge (M60). The gate probe is not
+        a match agent: its vendor comes from its model."""
+        provider = next((a.provider for a in state.agents if a.name == agent), None)
+        return state.rules.ratio_for(provider or vendor_of(self._models[agent]))
+
     @staticmethod
     def _fit(state: MatchState, prompt: str, left: int) -> int:
         """Output tokens that fit in ``left`` after a deterministic input estimate (bytes / 4, rounded up)."""
@@ -571,8 +596,7 @@ class MatchEngine:
         if left is not None:
             tokens = min(tokens, self._fit(state, prompt, left))
         if state.rules.accounting == "arena":  # the cap is in arena units: send the vendor's equivalent
-            provider = next((a.provider for a in state.agents if a.name == agent), "")
-            tokens = arena_units.vendor_tokens(tokens, state.rules.arena_ratio.get(provider, 1.0))
+            tokens = arena_units.vendor_tokens(tokens, self._ratio(state, agent))
         return CompletionRequest(
             system=agents.system_prompt(state.framing_text),
             prompt=prompt,

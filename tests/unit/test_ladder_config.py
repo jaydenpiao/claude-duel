@@ -51,6 +51,21 @@ def test_examples_validate(name: str) -> None:
         (_plan(match={"boards_min": 0, "boards_max": 4}), {}, "boards_min must be >= 1"),
         (_plan(match={"boards_min": 1, "boards_max": 257}), {}, "boards_max <= 256"),
         (_plan(), {"caps.attack": 0}, "attack must be > 0"),
+        (
+            _plan(limits={"provider_timeout_s": 0}),
+            {},
+            "limits.provider_timeout_s: Input should be greater than or equal to 1",
+        ),  # I21-1: 0 was "auto"
+        (
+            _plan(limits={"call_deadline_s": -5}),
+            {},
+            "limits.call_deadline_s: Input should be greater than or equal to 1",
+        ),
+        (
+            _plan(limits={"match_deadline_s": 0}),
+            {},
+            "limits.match_deadline_s: Input should be greater than or equal to 1",
+        ),
         (_plan(), {"budget.match_max_usd": -1.0}, "match_max_usd must be > 0"),
         (_plan(), {"budget.match_max_usd": 11.0}, "match_max_usd must be <= ladder_max_usd"),
         ({k: v for k, v in _plan().items() if k != "run_date"}, {}, "run_date is required"),
