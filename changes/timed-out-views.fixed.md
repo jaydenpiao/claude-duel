@@ -1,0 +1,1 @@
+- `duel ladder --watch` counts kept timeouts (`call_timed_out`) in its running spend and prints them; `duel sync` writes them as call rows with no input/output split (S19-3). An unknown event type now says to upgrade (S19-2).
