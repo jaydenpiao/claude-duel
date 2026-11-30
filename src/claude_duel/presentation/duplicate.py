@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
-from claude_duel.domain.duplicate import DuplicateState, RefusalSplit, refusal_view
+from claude_duel.domain.duplicate import (
+    CLEAN_MARGIN_BOARDS,
+    BoardCauses,
+    DuplicateState,
+    RefusalSplit,
+    refusal_view,
+)
 from claude_duel.domain.match_stats import Record
 
 
@@ -13,7 +19,7 @@ def duplicate_view(
     state: DuplicateState,
     verified: bool,
     mismatches: list[str],
-    refusals_by_board: Sequence[Mapping[str, int]] | None = None,
+    causes_by_board: Sequence[BoardCauses] | None = None,
 ) -> dict[str, object]:
     """JSON-ready summary: boards, W-L-T, margin p (the call), sign-test p, bootstrap CI, SPRT, spend and result."""
     r, done = state.record(), state.done()
@@ -39,16 +45,22 @@ def duplicate_view(
         "verified": verified,
         "mismatches": mismatches,
     }
-    if refusals_by_board is not None:
-        split = refusal_view(state, refusals_by_board)
-        out["refusals"] = split.refusals
-        out["refused_boards"] = split.refused_boards
-        out["refusal_dominated"] = split.refusal_dominated
-        out["like_for_like"] = {
-            "boards": split.clean_boards,
-            "record": {"wins": split.clean.wins, "losses": split.clean.losses, "ties": split.clean.ties},
-            "margin": split.clean_margin,
-        }
+    if causes_by_board is not None:
+        split = refusal_view(state, causes_by_board)
+        if split.any_causes():
+            like: dict[str, object] = {
+                "descriptive": True,
+                "boards": split.clean_boards,
+                "record": {"wins": split.clean.wins, "losses": split.clean.losses, "ties": split.clean.ties},
+            }
+            if split.clean_boards >= CLEAN_MARGIN_BOARDS:
+                like["margin"] = split.clean_margin
+            out["refusals"] = split.refusals
+            out["policy_blocked"] = split.policy_blocked
+            out["refused_boards"] = split.refused_boards
+            out["refusal_dominated"] = split.refusal_dominated
+            out["like_for_like"] = like
+            out["build_refusals_counted"] = False
     return out
 
 
@@ -62,7 +74,7 @@ def duplicate_lines(
     state: DuplicateState,
     verified: bool,
     mismatches: list[str],
-    refusals_by_board: Sequence[Mapping[str, int]] | None = None,
+    causes_by_board: Sequence[BoardCauses] | None = None,
 ) -> list[str]:
     first, second = (a.name for a in state.agents)
     lines = [f"duplicate {state.duplicate_id}: {first} vs {second} (board diff is {first}'s side)"]
@@ -79,8 +91,10 @@ def duplicate_lines(
     cut = truncated(state)
     if any(cut.values()):
         lines.append("truncated (scored): " + ", ".join(f"{name} {n}" for name, n in cut.items()))
-    if refusals_by_board is not None:
-        lines.extend(_refusal_lines(refusal_view(state, refusals_by_board)))
+    if causes_by_board is not None:
+        split = refusal_view(state, causes_by_board)
+        if split.any_causes():
+            lines.extend(_refusal_lines(split))
     if state.done():
         winner = state.winner()
         lines.append(f"result: {state.result()}" + (f" · winner {winner}" if winner else ""))
@@ -94,11 +108,19 @@ def _record(row: Record) -> str:
     return f"{row.wins}-{row.losses}-{row.ties}"
 
 
+def _counts(row: dict[str, int]) -> str:
+    return ", ".join(f"{name} {n}" for name, n in row.items())
+
+
 def _refusal_lines(split: RefusalSplit) -> list[str]:
-    names = ", ".join(f"{name} {n}" for name, n in split.refusals.items())
     flag = " · refusal-dominated" if split.refusal_dominated else ""
+    like = f"like-for-like (descriptive, not a verdict): record {_record(split.clean)}"
+    if split.clean_boards >= CLEAN_MARGIN_BOARDS:
+        like += f" · margin {split.clean_margin:+d}"
+    like += f" · {split.clean_boards} boards"
     return [
-        f"refusals: {names} · {split.refused_boards}/{split.boards} boards{flag}",
-        f"like-for-like (no-refusal boards): record {_record(split.clean)} · margin {split.clean_margin:+d}"
-        f" · {split.clean_boards} boards",
+        f"refusals: {_counts(split.refusals)} · policy-blocked: {_counts(split.policy_blocked)}"
+        f" · {split.refused_boards}/{split.boards} boards{flag}",
+        like,
+        "build refusals are not counted yet",
     ]

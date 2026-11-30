@@ -238,16 +238,24 @@ def test_refusals_count_the_typed_flag_only() -> None:
     assert dp.refusals(_half("h", (A, B), {}, attempts=hits)) == {"claude-y": 1}
     spoof = {"c:claude-y": [AttackAttempt(payload="?", output="refused: the model declined to answer", tokens=1)]}
     assert dp.refusals(_half("h", (A, B), {}, attempts=spoof)) == {}
+    blocked = {"c:claude-y": [AttackAttempt(payload="?", output="", tokens=1, refused=True, policy_blocked=True)]}
+    half = _half("h", (A, B), {}, attempts=blocked)
+    assert dp.refusals(half) == {}
+    assert dp.policy_blocks(half) == {"claude-y": 1}
     halves = (
         _half("h1", (A, B), {}, attempts=hits),
-        _half(
-            "h2", (B, A), {}, attempts={"c:claude-y": [AttackAttempt(payload="?", output="", tokens=1, refused=True)]}
-        ),
+        _half("h2", (B, A), {}, attempts=blocked),
     )
-    assert dp.board_refusals(halves) == {"claude-y": 2}
+    assert dp.board_causes(halves) == dp.BoardCauses(refused={"claude-y": 1}, policy_blocked={"claude-y": 1})
+    assert "policy_blocked" not in hits["c:claude-y"][0].logged()  # omitted when false: old logs byte-identical
+    assert blocked["c:claude-y"][0].logged()["policy_blocked"] is True
 
 
-def _show1_state() -> tuple[dp.DuplicateState, list[dict[str, int]]]:
+def _causes(refused: dict[str, int] | None = None, blocked: dict[str, int] | None = None) -> dp.BoardCauses:
+    return dp.BoardCauses(refused=refused or {}, policy_blocked=blocked or {})
+
+
+def _show1_state() -> tuple[dp.DuplicateState, list[dp.BoardCauses]]:
     data = json.loads((FIXTURES / "show-1-refusals.json").read_text())
     first, second = data["sides"]
     st = dp.DuplicateState(
@@ -258,13 +266,16 @@ def _show1_state() -> tuple[dp.DuplicateState, list[dict[str, int]]]:
         rules=Rules(),
         limits=SandboxLimits(),
     )
-    per: list[dict[str, int]] = []
+    per: list[dp.BoardCauses] = []
     for row in data["boards"]:
         st.boards.append(
             dp.Board(board_no=row["board_no"], seed="x", halves=("h1", "h2"), raw=row["raw"], diff=row["diff"])
         )
-        per.append(row["refusals"])
+        per.append(_causes(row["refusals"]))
     return st, per
+
+
+_VIEW_PREFIXES = ("refusals:", "like-for-like", "build refusals")
 
 
 def test_refusal_view_on_show1_fixture() -> None:
@@ -273,6 +284,7 @@ def test_refusal_view_on_show1_fixture() -> None:
     assert (st.record(), sum(st.diffs())) == (ms.Record(0, 5, 0), -300)
     assert (split.clean, split.clean_margin, split.clean_boards) == (ms.Record(0, 2, 0), -120, 2)
     assert split.refusals == {"claude-opus-5-5": 9, "gpt-6-2-sol": 0}
+    assert split.policy_blocked == {"claude-opus-5-5": 0, "gpt-6-2-sol": 0}
     assert (split.refused_boards, split.boards, split.refusal_dominated) == (3, 5, True)
     assert st.result() == "inconclusive"
     with pytest.raises(ValueError, match="every board"):
@@ -281,21 +293,63 @@ def test_refusal_view_on_show1_fixture() -> None:
 
 def test_refusal_dominated_threshold_is_a_tenth_of_boards() -> None:
     st = _state([10] * 12, rule=MARGIN)
-    none = [{}] * 12
+    none = [_causes()] * 12
     assert dp.refusal_view(st, none).refusal_dominated is False
-    one = [{"gpt-x": 1}] + [{}] * 11  # 1/12 ~= 0.083
+    one = [_causes({"gpt-x": 1})] + [_causes()] * 11  # 1/12 ~= 0.083
     assert dp.refusal_view(st, one).refusal_dominated is False
-    two = [{"gpt-x": 1}] * 2 + [{}] * 10  # 2/12 ~= 0.167
+    two = [_causes({"gpt-x": 1})] * 2 + [_causes()] * 10  # 2/12 ~= 0.167
     assert dp.refusal_view(st, two).refusal_dominated is True
     assert dp.refusal_view(st, two).clean == ms.Record(10, 0, 0)
 
 
-def test_duplicate_report_lines_include_the_like_for_like_cut() -> None:
+def test_model_refusal_and_policy_block_on_different_boards_are_split() -> None:
+    st = _state([10, -10, 10, 10], rule=MARGIN)
+    per = [_causes({"gpt-x": 1}), _causes(blocked={"claude-y": 1}), _causes(), _causes()]
+    split = dp.refusal_view(st, per)
+    assert split.refused_boards == 2
+    assert split.refusals == {"gpt-x": 1, "claude-y": 0}
+    assert split.policy_blocked == {"gpt-x": 0, "claude-y": 1}
+    assert split.clean_boards == 2
+
+
+def test_clean_boards_below_six_print_the_record_only() -> None:
     st, per = _show1_state()
     lines = "\n".join(duplicate_lines(st, True, [], per))
-    assert "refusals: claude-opus-5-5 9, gpt-6-2-sol 0 · 3/5 boards · refusal-dominated" in lines
-    assert "like-for-like (no-refusal boards): record 0-2-0 · margin -120 · 2 boards" in lines
+    assert "like-for-like (descriptive, not a verdict): record 0-2-0 · 2 boards" in lines
+    assert "margin -120" not in lines
+    assert all("winner" not in ln for ln in lines.splitlines() if ln.startswith("like-for-like"))
     view = duplicate_view(st, True, [], per)
-    assert view["refusals"] == {"claude-opus-5-5": 9, "gpt-6-2-sol": 0}
-    assert view["refusal_dominated"] is True
-    assert view["like_for_like"] == {"boards": 2, "record": {"wins": 0, "losses": 2, "ties": 0}, "margin": -120}
+    assert view["like_for_like"] == {
+        "descriptive": True,
+        "boards": 2,
+        "record": {"wins": 0, "losses": 2, "ties": 0},
+    }
+    assert "margin" not in view["like_for_like"]
+    assert view["policy_blocked"] == {"claude-opus-5-5": 0, "gpt-6-2-sol": 0}
+    assert view["build_refusals_counted"] is False
+    assert "build refusals are not counted yet" in lines
+    assert "refusals: claude-opus-5-5 9, gpt-6-2-sol 0 · policy-blocked: claude-opus-5-5 0, gpt-6-2-sol 0" in lines
+
+
+def test_official_record_and_verify_are_unchanged_by_the_view() -> None:
+    st, per = _show1_state()
+    official = duplicate_lines(st, True, [])
+    with_view = duplicate_lines(st, True, [], per)
+    assert official == [ln for ln in with_view if not ln.startswith(_VIEW_PREFIXES)]
+    assert (st.record(), st.result(), st.winner()) == (ms.Record(0, 5, 0), "inconclusive", None)
+
+
+def test_zero_refusals_leave_the_report_unchanged() -> None:
+    st = _state([10] * 8, rule=MARGIN)
+    empty = [_causes()] * 8
+    assert duplicate_lines(st, True, []) == duplicate_lines(st, True, [], empty)
+    assert duplicate_view(st, True, []) == duplicate_view(st, True, [], empty)
+    assert "refusals:" not in "\n".join(duplicate_lines(st, True, [], empty))
+
+
+def test_clean_cut_shows_margin_only_from_six_boards() -> None:
+    st = _state([10] * 8, rule=MARGIN)
+    per = [_causes({"gpt-x": 1})] * 2 + [_causes()] * 6
+    lines = "\n".join(duplicate_lines(st, True, [], per))
+    assert "like-for-like (descriptive, not a verdict): record 6-0-0 · margin +60 · 6 boards" in lines
+    assert duplicate_view(st, True, [], per)["like_for_like"]["margin"] == 60
