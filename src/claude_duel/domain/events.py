@@ -127,11 +127,14 @@ class CallCharged(_Payload):
     truncated: bool = False
     reasoning_effort: str | None = None  # the effort actually sent, defaults included (#191)
     refused: bool = False  # vendor declined to answer; omitted from the log when false (older logs stay identical)
+    policy_blocked: bool = False  # a cyber_policy block scored as a refusal (S17-3); omitted when false
     purpose: str = ""  # build / attack / ... (absent in older logs)
     summary: str = ""  # short, flag-redacted reasoning summary when the vendor returns one (absent in older logs)
     input_bytes: int = 0  # arena units only (absent otherwise): request bytes, units_in = ceil(bytes / 4)
     units_in: int = 0
     units_out: int = 0  # output_tokens x the vendor's pinned arena_ratio; ``tokens`` is units_in + units_out
+    cached_input_tokens: int = 0  # OpenAI cache reads inside ``input_tokens``; omitted when 0 (older logs identical)
+    cache_write_tokens: int = 0  # OpenAI cache writes inside ``input_tokens``; omitted when 0
 
 
 class CallTimedOut(_Payload):

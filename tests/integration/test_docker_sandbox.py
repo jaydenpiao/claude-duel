@@ -120,11 +120,15 @@ def test_no_network(sb: DockerSandbox, docker_cmd: tuple[str, ...]) -> None:
     assert _raw(sb, docker_cmd, src).stdout.strip() == "offline"
 
 
-def test_read_only_non_root_no_host_files(sb: DockerSandbox, docker_cmd: tuple[str, ...]) -> None:
+def test_read_only_non_root_no_host_files(sb: DockerSandbox, docker_cmd: tuple[str, ...], tmp_path: Path) -> None:
+    # S20-4: probe host paths that cannot exist in the image (the repo and a fresh host file), not $HOME, which is
+    # /root under plain sudo and exists in the image although nothing of the host is mounted
+    marker = tmp_path / f"host-only-{uuid.uuid4().hex}"
+    marker.write_text("host")
     src = (
         "import os\nprint(os.getuid())\n"
         "try:\n    open('/x', 'w')\n    print('wrote')\nexcept OSError:\n    print('ro')\n"
-        f"print(os.path.exists({str(_HOST_REPO)!r}), os.path.exists({str(Path.home())!r}))"
+        f"print(os.path.exists({str(_HOST_REPO)!r}), os.path.exists({str(marker)!r}))"
     )
     assert _raw(sb, docker_cmd, src).stdout.split() == ["65534", "ro", "False", "False"]
 

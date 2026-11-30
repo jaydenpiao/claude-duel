@@ -210,7 +210,7 @@ def test_compare_counts_stake_exhausted_attacks_per_model(tmp_path: Path) -> Non
     counts = ladder_mod.stake_exhausted(settings, one, one)
     assert counts
     assert all(0 <= hit <= total and total > 0 for hit, total in counts.values())
-    cmp = ladder_mod.Comparison([], "agree", {"m-a": (2, 8), "m-b": (0, 8)})
+    cmp = ladder_mod.Comparison([], "agree", stake_exhausted={"m-a": (2, 8), "m-b": (0, 8)})
     assert "stake exhausted m-a: 2/8 attacks (25%)" in comparison_lines(cmp)
     assert comparison_view(cmp)["stake_exhausted"] == {
         "m-a": {"attacks": 8, "stake_exhausted": 2},
