@@ -174,6 +174,27 @@ def test_runsc_runtime_runs_hardened(docker_cmd: tuple[str, ...]) -> None:
     assert _leftover(docker_cmd) == ""
 
 
+# SYS_personality is 135 on x86_64. Docker's default profile allows it; ours denies it (S16-1). Under runsc
+# 20261123.1, --oci-seccomp is on by default, so the arena profile must also yield EPERM inside gVisor.
+PERSONALITY = r"""
+import ctypes, os
+libc = ctypes.CDLL(None, use_errno=True)
+n = libc.syscall(135, 0)
+print("personality", n, ctypes.get_errno(), flush=True)
+os._exit(0)
+"""
+
+
+def test_runsc_oci_seccomp_denies_a_profile_syscall(docker_cmd: tuple[str, ...]) -> None:
+    """A syscall our seccomp.json denies must fail under runsc, not only under runc."""
+    if "runsc" not in docker_runtimes(docker_cmd):
+        pytest.skip("gVisor runsc runtime not registered")
+    gv = DockerSandbox(docker_cmd, name_prefix=PREFIX, runtime="runsc")
+    r = _raw(gv, docker_cmd, PERSONALITY)
+    assert r.stdout.split() == ["personality", "-1", "1"]  # EPERM from the arena profile
+    assert _leftover(docker_cmd) == ""
+
+
 # A same-uid ptrace of the in-container `timeout` watchdog stops it (state T), so its wall kill never fires.
 PTRACE = r"""
 import ctypes, os
@@ -213,7 +234,9 @@ def test_host_deadline_removes_a_container_whose_watchdog_is_stopped(
         cleanup=lambda: subprocess.run(rm, capture_output=True, check=False),
     )
     assert time.monotonic() - started < HOST_DEADLINE + REAP_MARGIN
-    # gVisor (runsc, forced on CI) denies the attach itself, so nothing freezes and the run ends normally.
+    # This case strips our custom profile (Docker's default allows ptrace). On runc the attach can freeze
+    # `timeout` and the host deadline must still reap the container. runsc may deny the attach itself
+    # (gVisor's sentry, and from 20261123.1 the default OCI profile), in which case the run ends normally.
     assert r.timed_out or r.stdout.split() == ["attach", "-1"]
     assert _leftover(docker_cmd) == ""
 

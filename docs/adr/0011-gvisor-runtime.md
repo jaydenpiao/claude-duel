@@ -20,7 +20,17 @@ KVM, unlike Firecracker.
 - The host pids cgroup also counts gVisor's own threads. runsc did not start at `pids_limit` 16
   and ran out of memory at 24; the default of 32 works. A fork bomb still fails closed: the
   container dies and no flag leaks.
-- CI has no runsc, so `test_runsc_runtime_runs_hardened` skips there. It runs on hosts that
+- CI has no runsc, so `test_runsc_runtime_runs_hardened` and
+  `test_runsc_oci_seccomp_denies_a_profile_syscall` skip there. They run on hosts that
   have runsc registered.
+- From runsc `release-20261123.1` ([#17846](https://github.com/google/gvisor/pull/17846)),
+  `--oci-seccomp` is on by default, so the arena's `seccomp.json` (Docker's default minus
+  ptrace, `process_vm_readv`/`writev` and personality; ADR 0003 / S16-1) is also enforced
+  inside the gVisor sandbox. The integration test checks that a profile-denied syscall
+  returns EPERM under `runtime=runsc`.
+- `release-20261123.2` (2026-11-28) is only the cherry-pick of
+  [#18055](https://github.com/google/gvisor/pull/18055) / [#18033](https://github.com/google/gvisor/pull/18033)
+  ("shim: keep the thread that starts a runsc command until it exits"). The box pin in
+  `rebuild.sh` stays on `20261123.1` until that release is reviewed.
 - Setup (from gvisor.dev): extract the release tarball into `/usr/local/bin`, then run
   `sudo runsc install` and reload dockerd.
