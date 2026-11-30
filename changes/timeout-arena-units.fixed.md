@@ -1,0 +1,1 @@
+- Under arena accounting a kept timeout now counts its reservation in arena units in match usage and per-agent token wallets, not vendor tokens (S19-1). Its dollars still count toward per-agent and match USD caps, since a kept try is likely billed.
