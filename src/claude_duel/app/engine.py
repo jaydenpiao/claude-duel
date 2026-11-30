@@ -294,6 +294,9 @@ class MatchEngine:
         }
         charged["reasoning_effort"] = completion.reasoning_effort
         charged.update(arena)  # present only in arena units, so vendor-token logs stay byte-identical
+        for field in ("cached_input_tokens", "cache_write_tokens"):  # omitted when 0, as above
+            if getattr(completion, field):
+                charged[field] = getattr(completion, field)
         if completion.refused:  # omitted when false so older logs stay byte-identical
             charged["refused"] = True
             self._metrics.incr("model.refused", purpose=request.purpose)

@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from claude_duel.app.budget import DEFAULT_PRICES, FAKE_MODEL
+from claude_duel.app.budget import DEFAULT_PRICES, FAKE_MODEL, list_rates
 from claude_duel.domain.errors import ConfigError
 from claude_duel.domain.models import Rules
 
@@ -85,7 +85,7 @@ def calibrated_agent_usd(rules: Rules, model: str) -> float:
     ledger modes. Output is scaled from the logged effort to ``rules.reasoning_effort`` (``EFFORT_OUTPUT``) and
     capped at the rules' largest per-purpose output cap."""
     use = usage(model)
-    pin, pout = DEFAULT_PRICES[model]
+    pin, pout = list_rates(DEFAULT_PRICES[model])
     out = min(
         use.output_tokens * effort_scale(use.source, rules.reasoning_effort),
         max(rules.output_cap(purpose=p) for p in ("build", "attack", "allocate")),

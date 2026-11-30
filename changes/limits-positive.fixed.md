@@ -1,0 +1,2 @@
+- Ladder plans refuse a `[limits]` timeout or deadline of 0 or below (I21-1); 0 used to mean "sized" silently.
+- Settings refuse a zero, negative, or non-finite `DUEL_PROVIDER_TIMEOUT`, and a negative `DUEL_PROVIDER_MAX_RETRIES` (S21-3).
