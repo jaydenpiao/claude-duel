@@ -33,8 +33,8 @@ class Settings(BaseModel):
     gate_model: str = "gpt-6-luna"  # the cheapest low-tier model; used only when rules.difficulty_gate
     budget: BudgetLimits = BudgetLimits()
     tournament: TournamentRule | None = None  # [tournament] entrants for `duel tournament` (#39)
-    provider_timeout: float = 60.0
-    provider_max_retries: int = 4
+    provider_timeout: float = Field(default=60.0, gt=0, allow_inf_nan=False)
+    provider_max_retries: int = Field(default=4, ge=0)
     provider_call_deadline: float = Field(default=120.0, gt=0)  # seconds per call, retries included
     models: dict[str, str] = Field(default_factory=dict)  # vendor -> default model; TOML `<vendor>_model`
     api_keys: dict[str, SecretStr] = Field(default_factory=dict)  # vendor -> key, from env only (VENDORS)
