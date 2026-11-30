@@ -1,0 +1,1 @@
+- `duel sync` `rows()` now has a test that kept timeouts become `duel.calls` rows; `LadderTicker.counts` (write-only) is dropped.
