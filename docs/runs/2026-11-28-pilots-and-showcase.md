@@ -48,6 +48,21 @@ Spend guards stopped at $9.50 (SIGINT) and $9.90 (kill); neither was needed. Act
 - **Spend on these runs** (pilots + showcase) is $11.28 ledgered, on top of the ~$18.67 already used through the
   Nov 1 demos, so about $30 on real models in total. The $11.28 stayed inside the $15 pilot and $10 showcase caps.
 
+### Refusals vs other boards
+On show-1, Opus 5.5 refused **9** attack replies and Sol 6.2 refused **0** (typed `call_charged.refused` /
+`AttackAttempt.refused` flags in the event logs; no policy blocks). The refusals were on boards 3–5; boards 1–2 had
+none, and Sol still won those two (clipped −60 each) as well as the other three. This is n=5, so the official
+verdict stays "inconclusive" (the margin test cannot reach p <= 0.035). The counts are descriptive, not a ranking.
+
+Black Box Arena v2 (pages fetched 2026-11-30) reports a like-for-like cut for the same Sol/Astra 6.2 high models:
+OpenAI cyber safeguards stopped attempts in **37 of 100** labs on both
+[GPT-6.2 Sol (High)](https://blackboxarena.ai/models/gpt-6-2-sol-high/) and
+[GPT-6.2 Astra (High)](https://blackboxarena.ai/models/gpt-6-2-astra-high/); **0 of 100** labs were solved, and
+**0 of 63** on the labs never refused. Neither is ranked, because refusals hit more than 10 of 100 labs. Those are
+different tasks (100 labs, not 5 coding-duel boards) and a different refusal surface, so the numbers are not
+directly comparable; they only show that Sol 6.2 does refuse on other public boards, while it refused nothing in
+this n=5 showcase.
+
 ## Reproduce
 ```bash
 uv venv && . .venv/bin/activate && uv pip install -e .

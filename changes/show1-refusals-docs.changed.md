@@ -1,0 +1,1 @@
+- Document show-1 refusal counts (Opus 9 attack replies, Sol 0) next to Black Box Arena v2's Sol/Astra figures (fetched 2026-11-30), with the n=5 caveat.
