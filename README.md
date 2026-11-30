@@ -54,7 +54,9 @@ Spend so far: about $30 on real models ($18.67 through the Nov 1 demos, then $6.
 | showcase `show-1` | claude-opus-5-5 vs gpt-6.2-sol | 5 | Sol won all 5 boards (captured 10/10 of Opus's challenges); "inconclusive" because 5 boards cannot reach p <= 0.035 | $4.74 |
 
 Attack-reply truncation fell from 20.8% to 8.3% (Haiku) and 3.9% (Luna) after one vendor-neutral attack cap. On show-1,
-Opus 5.5 refused 9 attack replies and Sol 6.2 refused 0; Sol still won the two boards that had no refusals. n=5 cannot
+Opus 5.5 refused 9 attack replies and Sol 6.2 refused 0; policy-blocked 0 / 0. Like-for-like (descriptive, not a
+verdict): record 0-2-0 on the 2 boards with no attack refusals or policy blocks (no clean winner; fewer than 6
+boards). Build refusals are not counted yet. n=5 cannot
 support a ranking. Black Box Arena v2 (pages fetched 2026-11-30) reports the same Sol/Astra high models refused 37 of
 100 labs and solved 0, including 0 of 63 labs never refused; details and caveats are in the write-up. **The full
 `ladder-final` ladder (8 models, 34 boards a pairing) has not been run:** its calibrated estimate is $585.79 (worst case

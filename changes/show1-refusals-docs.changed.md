@@ -1,1 +1,1 @@
-- Document show-1 refusal counts (Opus 9 attack replies, Sol 0) next to Black Box Arena v2's Sol/Astra figures (fetched 2026-11-30), with the n=5 caveat.
+- Document show-1 refusal counts (Opus 9 attack replies, Sol 0; policy-blocked 0 / 0) next to Black Box Arena v2's Sol/Astra figures (fetched 2026-11-30), with the like-for-like record 0-2-0 on 2 boards (descriptive, not a verdict; no clean winner below 6 boards), a note that build refusals are not counted yet, and the n=5 caveat.
