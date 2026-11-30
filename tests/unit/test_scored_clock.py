@@ -27,9 +27,10 @@ class Laggy:
     name = "laggy"
 
     def __init__(self, skill: int, delay: float) -> None:
-        self.fake, self.delay = FakeProvider(skill=skill), delay
+        self.fake, self.delay, self.calls = FakeProvider(skill=skill), delay, 0
 
     def complete(self, request: CompletionRequest) -> Completion:
+        self.calls += 1
         time.sleep(self.delay)
         return self.fake.complete(request)
 
@@ -38,8 +39,12 @@ class Laggy:
 def test_latency_never_changes_a_scored_result(name: str, make_engine, new_state) -> None:  # type: ignore[no-untyped-def]
     rules = MODES[name].model_dump(exclude={"rounds", "challenges_per_round"})
     fast = make_engine({"alice": Laggy(2, 0.0), "bob": Laggy(5, 0.0)}).run(new_state("fast", rounds=1, **rules))
-    slow = make_engine({"alice": Laggy(2, 0.02), "bob": Laggy(5, 0.0)}).run(new_state("slow", rounds=1, **rules))
-    assert slow.usage.elapsed_ms > fast.usage.elapsed_ms
+    laggy = Laggy(2, 0.02)
+    slow = make_engine({"alice": laggy, "bob": Laggy(5, 0.0)}).run(new_state("slow", rounds=1, **rules))
+    # The lag shows up in wall time. Bound it from below by the sleeps alone rather than against the fast
+    # run, whose own wall time is noise on a loaded runner (CI saw 194 ms slow vs 303 ms fast).
+    assert laggy.calls > 0
+    assert slow.usage.elapsed_ms >= laggy.calls * 20 * 0.9
     assert slow.scores == fast.scores
     assert _outcomes(slow) == _outcomes(fast)
     assert {k: u.clock_tokens for k, u in slow.usage_by_agent.items()} == {
