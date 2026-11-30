@@ -144,7 +144,7 @@ class CallTimedOut(_Payload):
 
     agent: str
     model: str
-    tokens: int  # reserved input + output tokens, the ledgered worst case
+    tokens: int  # reserved input + output: vendor tokens, or arena units under accounting="arena" (S19-1)
     usd: float
     elapsed_ms: int = 0
     purpose: str = ""
