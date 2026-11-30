@@ -133,6 +133,8 @@ class CallCharged(_Payload):
     input_bytes: int = 0  # arena units only (absent otherwise): request bytes, units_in = ceil(bytes / 4)
     units_in: int = 0
     units_out: int = 0  # output_tokens x the vendor's pinned arena_ratio; ``tokens`` is units_in + units_out
+    cached_input_tokens: int = 0  # OpenAI cache reads inside ``input_tokens``; omitted when 0 (older logs identical)
+    cache_write_tokens: int = 0  # OpenAI cache writes inside ``input_tokens``; omitted when 0
 
 
 class CallTimedOut(_Payload):
@@ -443,7 +445,9 @@ def payload(event: Event) -> _Payload:
     check_version(event, SCHEMA_VERSION)
     entry = _HANDLERS.get(event.type)
     if entry is None:
-        raise EventLogCorruptError(f"unknown event type {event.type!r}")
+        raise EventLogCorruptError(  # S19-2: new types (call_timed_out, #330) ship without a schema bump
+            f"unknown event type {event.type!r} (a log from a newer claude-duel? upgrade before reading it)"
+        )
     try:
         return entry[0].model_validate(event.data)
     except ValidationError as exc:
