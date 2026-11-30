@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -217,6 +218,72 @@ def truncations(state: MatchState) -> Counter[str]:
     for key, tries in state.attempts.items():
         out[key.rsplit(":", 1)[-1]] += sum(attack_truncated(a) for a in tries)
     return +out  # drops agents with no truncation
+
+
+def attack_refused(attempt: AttackAttempt) -> bool:
+    """An attack try the vendor declined. Reads the typed ``refused`` flag (ADR 0016), never the output text."""
+    return attempt.refused
+
+
+def refusals(state: MatchState) -> Counter[str]:
+    """Per agent: attack tries declined in one half (typed flags only). Build refusals have no folded list yet."""
+    out: Counter[str] = Counter()
+    for key, tries in state.attempts.items():
+        out[key.rsplit(":", 1)[-1]] += sum(attack_refused(a) for a in tries)
+    return +out
+
+
+def board_refusals(halves: tuple[MatchState, MatchState]) -> dict[str, int]:
+    """Per agent: refused attack tries over both halves of a board."""
+    return dict(sum((refusals(h) for h in halves), Counter[str]()))
+
+
+REFUSAL_DOMINATED = 0.10  # share of boards with any refusal; above this the match is refusal-dominated
+
+
+@dataclass(frozen=True)
+class RefusalSplit:
+    """Like-for-like cut: scores on boards where neither side refused, plus refusal counts."""
+
+    refusals: dict[str, int]
+    refused_boards: int
+    boards: int
+    refusal_dominated: bool
+    clean: ms.Record
+    clean_margin: int
+    clean_boards: int
+
+
+def refusal_view(state: DuplicateState, per_board: Sequence[Mapping[str, int]]) -> RefusalSplit:
+    """Score the match on all boards and again on boards with no refusal from either side.
+
+    ``per_board`` is one mapping per board (agent -> refused-try count), usually ``board_refusals`` of the
+    two halves. The official result is unchanged; the clean cut is descriptive. A match is
+    refusal-dominated when more than ``REFUSAL_DOMINATED`` of its boards have a refusal.
+    """
+    if len(per_board) != len(state.boards):
+        raise ValueError("refusals must be given for every board")
+    names = [a.name for a in state.agents]
+    totals: Counter[str] = Counter()
+    clean: list[int] = []
+    hit = 0
+    for board, counts in zip(state.boards, per_board, strict=True):
+        got = Counter({name: n for name, n in counts.items() if n})
+        totals += got
+        if sum(got.values()):
+            hit += 1
+        else:
+            clean.append(board.diff)
+    n = len(state.boards)
+    return RefusalSplit(
+        refusals={name: totals[name] for name in names},
+        refused_boards=hit,
+        boards=n,
+        refusal_dominated=n > 0 and hit / n > REFUSAL_DOMINATED,
+        clean=ms.record(clean),
+        clean_margin=sum(clean),
+        clean_boards=len(clean),
+    )
 
 
 def net(state: MatchState, name: str) -> int:

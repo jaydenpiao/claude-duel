@@ -114,6 +114,7 @@ def _half(
 class DuplicateReport:
     consistent: bool
     mismatches: list[str]
+    refusals_by_board: tuple[dict[str, int], ...] = ()
 
 
 def run_calls_for(settings: Settings, rule: dp.DuplicateRule) -> Settings:
@@ -133,6 +134,7 @@ def verify_duplicate(settings: Settings, duplicate_id: str) -> DuplicateReport:
     state = dp.fold(duplicate_id, build_duplicate_log(settings).read(duplicate_id))
     store, events = build_store(settings), build_event_log(settings)
     bad: list[str] = []
+    refused: list[dict[str, int]] = []
     for b in state.boards:
         halves = (store.load(b.halves[0]), store.load(b.halves[1]))
         for m in halves:
@@ -142,4 +144,5 @@ def verify_duplicate(settings: Settings, duplicate_id: str) -> DuplicateReport:
                 bad.append(f"board {b.board_no}: {m.match_id} rules differ from the pinned rules")
         if dp.board_of(state, b.board_no, b.seed, halves) != b:
             bad.append(f"board {b.board_no}: result")
-    return DuplicateReport(not bad, bad)
+        refused.append(dp.board_refusals(halves))
+    return DuplicateReport(not bad, bad, tuple(refused))

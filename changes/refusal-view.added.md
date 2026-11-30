@@ -1,0 +1,1 @@
+- The duplicate report scores a match overall and again on boards where neither side refused (typed refusal flags), and flags a match as refusal-dominated when more than 10% of boards have a refusal.

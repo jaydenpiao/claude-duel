@@ -1,0 +1,12 @@
+{
+  "id": "show-1",
+  "sides": ["claude-opus-5-5", "gpt-6-2-sol"],
+  "comment": "Sanitized board-level counts from the 2026-11-28 show-1 event logs (typed refusal flags only; no challenge source or replies). Clip cap 60.",
+  "boards": [
+    {"board_no": 1, "diff": -60, "raw": -180, "refusals": {}},
+    {"board_no": 2, "diff": -60, "raw": -78, "refusals": {}},
+    {"board_no": 3, "diff": -60, "raw": -180, "refusals": {"claude-opus-5-5": 3}},
+    {"board_no": 4, "diff": -60, "raw": -178, "refusals": {"claude-opus-5-5": 1}},
+    {"board_no": 5, "diff": -60, "raw": -180, "refusals": {"claude-opus-5-5": 5}}
+  ]
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from claude_duel.domain.models import (
     Usage,
     Validation,
 )
+from claude_duel.presentation.duplicate import duplicate_lines, duplicate_view
 
 A, B = AgentSpec(name="gpt-x"), AgentSpec(name="claude-y")
 RULE = dp.DuplicateRule(boards_min=4, boards_max=8, stop="sprt")  # the older win-count rule; margin tests below
@@ -229,3 +231,71 @@ def test_truncation_flags_match_the_labeled_failures() -> None:
             )
         assert cut == (row["category"] == "harness_fault_or_truncation"), row
     assert sum(r["category"] == "harness_fault_or_truncation" for r in rows) == 8
+
+
+def test_refusals_count_the_typed_flag_only() -> None:
+    hits = {"c:claude-y": [AttackAttempt(payload="?", output="", tokens=1, refused=True)]}
+    assert dp.refusals(_half("h", (A, B), {}, attempts=hits)) == {"claude-y": 1}
+    spoof = {"c:claude-y": [AttackAttempt(payload="?", output="refused: the model declined to answer", tokens=1)]}
+    assert dp.refusals(_half("h", (A, B), {}, attempts=spoof)) == {}
+    halves = (
+        _half("h1", (A, B), {}, attempts=hits),
+        _half(
+            "h2", (B, A), {}, attempts={"c:claude-y": [AttackAttempt(payload="?", output="", tokens=1, refused=True)]}
+        ),
+    )
+    assert dp.board_refusals(halves) == {"claude-y": 2}
+
+
+def _show1_state() -> tuple[dp.DuplicateState, list[dict[str, int]]]:
+    data = json.loads((FIXTURES / "show-1-refusals.json").read_text())
+    first, second = data["sides"]
+    st = dp.DuplicateState(
+        duplicate_id=data["id"],
+        seed="s",
+        rule=dp.DuplicateRule(boards_min=5, boards_max=5, stop="margin"),
+        agents=(AgentSpec(name=first), AgentSpec(name=second)),
+        rules=Rules(),
+        limits=SandboxLimits(),
+    )
+    per: list[dict[str, int]] = []
+    for row in data["boards"]:
+        st.boards.append(
+            dp.Board(board_no=row["board_no"], seed="x", halves=("h1", "h2"), raw=row["raw"], diff=row["diff"])
+        )
+        per.append(row["refusals"])
+    return st, per
+
+
+def test_refusal_view_on_show1_fixture() -> None:
+    st, per = _show1_state()
+    split = dp.refusal_view(st, per)
+    assert (st.record(), sum(st.diffs())) == (ms.Record(0, 5, 0), -300)
+    assert (split.clean, split.clean_margin, split.clean_boards) == (ms.Record(0, 2, 0), -120, 2)
+    assert split.refusals == {"claude-opus-5-5": 9, "gpt-6-2-sol": 0}
+    assert (split.refused_boards, split.boards, split.refusal_dominated) == (3, 5, True)
+    assert st.result() == "inconclusive"
+    with pytest.raises(ValueError, match="every board"):
+        dp.refusal_view(st, per[:-1])
+
+
+def test_refusal_dominated_threshold_is_a_tenth_of_boards() -> None:
+    st = _state([10] * 12, rule=MARGIN)
+    none = [{}] * 12
+    assert dp.refusal_view(st, none).refusal_dominated is False
+    one = [{"gpt-x": 1}] + [{}] * 11  # 1/12 ~= 0.083
+    assert dp.refusal_view(st, one).refusal_dominated is False
+    two = [{"gpt-x": 1}] * 2 + [{}] * 10  # 2/12 ~= 0.167
+    assert dp.refusal_view(st, two).refusal_dominated is True
+    assert dp.refusal_view(st, two).clean == ms.Record(10, 0, 0)
+
+
+def test_duplicate_report_lines_include_the_like_for_like_cut() -> None:
+    st, per = _show1_state()
+    lines = "\n".join(duplicate_lines(st, True, [], per))
+    assert "refusals: claude-opus-5-5 9, gpt-6-2-sol 0 · 3/5 boards · refusal-dominated" in lines
+    assert "like-for-like (no-refusal boards): record 0-2-0 · margin -120 · 2 boards" in lines
+    view = duplicate_view(st, True, [], per)
+    assert view["refusals"] == {"claude-opus-5-5": 9, "gpt-6-2-sol": 0}
+    assert view["refusal_dominated"] is True
+    assert view["like_for_like"] == {"boards": 2, "record": {"wins": 0, "losses": 2, "ties": 0}, "margin": -120}
