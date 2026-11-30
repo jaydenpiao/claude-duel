@@ -133,6 +133,8 @@ class CallCharged(_Payload):
     input_bytes: int = 0  # arena units only (absent otherwise): request bytes, units_in = ceil(bytes / 4)
     units_in: int = 0
     units_out: int = 0  # output_tokens x the vendor's pinned arena_ratio; ``tokens`` is units_in + units_out
+    cached_input_tokens: int = 0  # OpenAI cache reads inside ``input_tokens``; omitted when 0 (older logs identical)
+    cache_write_tokens: int = 0  # OpenAI cache writes inside ``input_tokens``; omitted when 0
 
 
 class CallTimedOut(_Payload):
