@@ -3,6 +3,7 @@ the two-run comparison."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import cache
 
@@ -12,6 +13,7 @@ from claude_duel.app.container import (
     build_budget,
     build_driver_lock,
     build_duplicate_log,
+    build_event_log,
     build_ladder_log,
     build_ledger,
     build_store,
@@ -22,8 +24,10 @@ from claude_duel.app.estimate import agent_usd
 from claude_duel.app.ladder_config import Basis, LadderConfig, agents
 from claude_duel.config import Settings
 from claude_duel.domain import duplicate as dp
+from claude_duel.domain import events as ev
 from claude_duel.domain import ladder as ld
 from claude_duel.domain.errors import BudgetExceededError, ConfigError, CyberPolicyError
+from claude_duel.domain.flags import redact
 from claude_duel.ports import EventObserver, Metrics
 
 
@@ -141,6 +145,53 @@ LADDER_HALF_MAX_CALLS = 400
 LADDER_RUN_MAX_CALLS = 100_000
 
 
+def ladder_halves(settings: Settings, *ladders: ld.LadderState) -> Iterator[str]:
+    """Every board-half match id the ladders have logged, in order: each started step's finished boards plus its
+    next, in-progress board (a paused step's blocked call lives there). The one walker for per-model counts (M62)."""
+    dups = build_duplicate_log(settings)
+    for lad in ladders:
+        for n in range(1, len(lad.steps) + 2):  # the finished steps, then the paused or unfinished one, if started
+            logged = dups.read(lad.step_id(n))
+            if not logged:
+                continue
+            dup = dp.fold(lad.step_id(n), logged)
+            for b in dup.boards:
+                yield from b.halves
+            yield from (dup.half_id(len(dup.boards) + 1, h) for h in (0, 1))  # in progress (may not exist yet)
+
+
+def policy_blocks(settings: Settings, *ladders: ld.LadderState) -> dict[str, int]:
+    """cyber_policy blocks (``call_charged.policy_blocked``, each a spent attack try) per blocked model over
+    `ladder_halves`, so a paused step counts ($0, log reads only). Only OpenAI has this classifier, so a nonzero count
+    is a vendor asymmetry to disclose."""
+    log = build_event_log(settings)
+    counts: dict[str, int] = {}
+    for mid in ladder_halves(settings, *ladders):
+        for e in log.read(mid):
+            if e.type == ev.CALL_CHARGED and e.data.get("policy_blocked"):
+                counts[str(e.data["model"])] = counts.get(str(e.data["model"]), 0) + 1
+    return dict(sorted(counts.items()))
+
+
+STAKE_EXHAUSTED = "stake exhausted"
+
+
+def stake_exhausted(settings: Settings, *ladders: ld.LadderState) -> dict[str, tuple[int, int]]:
+    """Per attacking model: attacks ended "stake exhausted" (no try fit min_try_units) and all attacks, over
+    `ladder_halves` (a paused step's finished attacks count; a half not stored yet is skipped). Read-only."""
+    store, log = build_store(settings), build_event_log(settings)
+    counts: dict[str, tuple[int, int]] = {}
+    for mid in ladder_halves(settings, *ladders):
+        if not log.read(mid):
+            continue
+        m = store.load(mid)
+        model = {a.name: a.model or a.name for a in m.agents}
+        for attack in m.attacks.values():
+            hit, total = counts.get(model[attack.attacker], (0, 0))
+            counts[model[attack.attacker]] = (hit + (attack.reason == STAKE_EXHAUSTED), total + 1)
+    return dict(sorted(counts.items()))
+
+
 def play_ladder(
     settings: Settings,
     ladder_id: str,
@@ -179,7 +230,10 @@ def play_ladder(
         while not state.done():
             n = len(state.steps) + 1
             a, b = state.next_pair()
-            if spent.spent_usd(f"{ladder_id}-") + basis_usd(cfg, a, b) > cfg.budget.ladder_max_usd:
+            # A resumed step already spent part of its basis; count only what is left of it, or the step's own spend
+            # is counted twice and a half-run step can never resume (run 4 c200 shards, 2026-11-28).
+            here = spent.spent_usd(f"{state.step_id(n)}-")
+            if spent.spent_usd(f"{ladder_id}-") + max(0.0, basis_usd(cfg, a, b) - here) > cfg.budget.ladder_max_usd:
                 append(
                     log,
                     ladder_id,
@@ -195,18 +249,29 @@ def play_ladder(
                 SpendCap("ladder", f"{ladder_id}-", cfg.budget.ladder_max_usd),
                 SpendCap(f"match {state.step_id(n)}", f"{state.step_id(n)}-", cfg.match_cap(a, b)),
             )
+            budget.reset_policy_blocks()  # S18-5: blocks are counted per step, live
             try:
                 dup = play_duplicate(
                     step_settings, state.step_id(n), cfg.duplicate_rule(a, b), metrics, observer, budget
                 )
-            except CyberPolicyError:  # a vendor policy block is an outcome of this pairing, not a pause
-                usd = spent.spent_usd(f"{state.step_id(n)}-")
-                step = ld.Step(step_no=n, a=a, b=b, duplicate_id=state.step_id(n), result="blocked", usd=usd)
-            else:
-                if not dup.done():
-                    return state  # a half failed: `duel ladder` again resumes it
-                result, usd = dup.result(), dup.spent_usd()
-                step = ld.Step(step_no=n, a=a, b=b, duplicate_id=dup.duplicate_id, result=result, usd=usd)
+            except CyberPolicyError as exc:
+                # S18-5: a non-attack block, or a vendor's 2nd block in this step, pauses at once (no further calls
+                # to a limited org). The step is not finished: its decided boards are kept and `duel ladder` again
+                # resumes it once a human has checked the vendor key. Never a forfeit, never a "blocked" step.
+                append(
+                    log,
+                    ladder_id,
+                    schema_version=ld.LADDER_SCHEMA_VERSION,
+                    seq=seq,
+                    event_type=ld.LADDER_PAUSED,
+                    data={"reason": f"vendor policy block in step {n}: {redact(str(exc))[:120]}", "after_step": n - 1},
+                )
+                state.paused += 1
+                return state
+            if not dup.done():
+                return state  # a half failed: `duel ladder` again resumes it
+            result, usd = dup.result(), dup.spent_usd()
+            step = ld.Step(step_no=n, a=a, b=b, duplicate_id=dup.duplicate_id, result=result, usd=usd)
             append(
                 log,
                 ladder_id,
@@ -217,17 +282,6 @@ def play_ladder(
             )
             seq += 1
             state.steps.append(step)
-            if step.result == "blocked" and ld.breaker_trips(state.steps):
-                append(
-                    log,
-                    ladder_id,
-                    schema_version=ld.LADDER_SCHEMA_VERSION,
-                    seq=seq,
-                    event_type=ld.LADDER_PAUSED,
-                    data={"reason": "two blocked steps in a row", "after_step": n},
-                )
-                state.paused += 1
-                return state  # `duel ladder` again resumes once the vendor block is cleared
             if step.result == "capped":  # a hard stop cut the match short of its boards: no verdict, stop here
                 append(
                     log,
@@ -286,28 +340,10 @@ class Matchup:
 class Comparison:
     matchups: list[Matchup]
     ordering: str  # "agree" when both runs took the same path with the same decided results
+    # cyber_policy blocks per model across both runs; filled by the CLI from `policy_blocks`
+    policy_blocked: dict[str, int] = field(default_factory=dict)
     # model -> (attacks that ended "stake exhausted", all attacks) across both runs; filled by `stake_exhausted`
     stake_exhausted: dict[str, tuple[int, int]] = field(default_factory=dict)
-
-
-STAKE_EXHAUSTED = "stake exhausted"
-
-
-def stake_exhausted(settings: Settings, *ladders: ld.LadderState) -> dict[str, tuple[int, int]]:
-    """Per attacking model: attacks ended "stake exhausted" (no try fit min_try_units) and all attacks, over every
-    board half of the ladders' steps. Read-only; a half not in the store yet is skipped."""
-    store = build_store(settings)
-    counts: dict[str, tuple[int, int]] = {}
-    for lad in ladders:
-        for step in lad.steps:
-            for board in dp.fold(step.duplicate_id, build_duplicate_log(settings).read(step.duplicate_id)).boards:
-                for mid in board.halves:
-                    m = store.load(mid)
-                    model = {a.name: a.model or a.name for a in m.agents}
-                    for attack in m.attacks.values():
-                        hit, total = counts.get(model[attack.attacker], (0, 0))
-                        counts[model[attack.attacker]] = (hit + (attack.reason == STAKE_EXHAUSTED), total + 1)
-    return dict(sorted(counts.items()))
 
 
 def compare_ladders(first: ld.LadderState, second: ld.LadderState) -> Comparison:

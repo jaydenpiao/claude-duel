@@ -115,3 +115,21 @@ def test_call_charged_logs_the_effort_sent(make_engine, new_state, event_log) ->
     charged = [e.data for e in event_log.read(state.match_id) if e.type == ev.CALL_CHARGED]
     assert {d["reasoning_effort"] for d in charged if d["agent"] == "alice"} == {"minimal"}
     assert {d["reasoning_effort"] for d in charged if d["agent"] == "bob"} == {None}
+
+
+class Cached(FakeProvider):
+    """Carries non-zero cache counts, as the OpenAI adapter does on a cache hit/write."""
+
+    def complete(self, request: CompletionRequest) -> Completion:
+        return super().complete(request).model_copy(update={"cached_input_tokens": 7, "cache_write_tokens": 3})
+
+
+def test_call_charged_logs_cache_counts_only_when_nonzero(make_engine, new_state, event_log) -> None:  # type: ignore[no-untyped-def]
+    state = make_engine({"alice": Cached(), "bob": FakeProvider()}).run(new_state(rounds=1, challenges_per_round=1))
+    charged = [e.data for e in event_log.read(state.match_id) if e.type == ev.CALL_CHARGED]
+    alice = [d for d in charged if d["agent"] == "alice"]
+    bob = [d for d in charged if d["agent"] == "bob"]
+    assert alice
+    assert all(d["cached_input_tokens"] == 7 and d["cache_write_tokens"] == 3 for d in alice)
+    assert bob
+    assert all("cached_input_tokens" not in d and "cache_write_tokens" not in d for d in bob)
