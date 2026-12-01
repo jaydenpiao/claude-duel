@@ -35,7 +35,7 @@ class Settings(BaseModel):
     tournament: TournamentRule | None = None  # [tournament] entrants for `duel tournament` (#39)
     provider_timeout: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     provider_max_retries: int = Field(default=4, ge=0)
-    provider_call_deadline: float = Field(default=120.0, gt=0)  # seconds per call, retries included
+    provider_call_deadline: float = Field(default=120.0, gt=0, allow_inf_nan=False)  # seconds, retries included
     models: dict[str, str] = Field(default_factory=dict)  # vendor -> default model; TOML `<vendor>_model`
     api_keys: dict[str, SecretStr] = Field(default_factory=dict)  # vendor -> key, from env only (VENDORS)
     database_url: SecretStr | None = None  # DATABASE_URL: a duel_ingest login, for `duel sync` (ADR 0012)
