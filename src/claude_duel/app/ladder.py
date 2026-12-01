@@ -282,17 +282,6 @@ def play_ladder(
             )
             seq += 1
             state.steps.append(step)
-            if step.result == "blocked" and ld.breaker_trips(state.steps):  # logs from before S18-5 only
-                append(
-                    log,
-                    ladder_id,
-                    schema_version=ld.LADDER_SCHEMA_VERSION,
-                    seq=seq,
-                    event_type=ld.LADDER_PAUSED,
-                    data={"reason": "two blocked steps in a row", "after_step": n},
-                )
-                state.paused += 1
-                return state
             if step.result == "capped":  # a hard stop cut the match short of its boards: no verdict, stop here
                 append(
                     log,

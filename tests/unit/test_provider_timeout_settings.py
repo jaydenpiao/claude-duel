@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from claude_duel.config import load_settings
@@ -21,3 +23,10 @@ def test_provider_max_retries_rejects_a_negative() -> None:
 
 def test_provider_max_retries_allows_zero() -> None:
     assert load_settings(None, {"DUEL_PROVIDER_MAX_RETRIES": "0"}).provider_max_retries == 0
+
+
+def test_provider_call_deadline_rejects_inf(tmp_path: Path) -> None:
+    cfg = tmp_path / "c.toml"
+    cfg.write_text("provider_call_deadline = inf\n", encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_settings(cfg, {})
