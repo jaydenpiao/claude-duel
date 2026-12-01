@@ -1,2 +1,3 @@
 - Dependabot groups all GitHub Actions bumps, and pip minor/patch bumps, into one weekly PR each, so the serial merge queue runs one CI cycle per ecosystem instead of one per package.
 - SECURITY.md, AGENTS.md, and the CodeQL `upload: never` comment now describe the public repo and live branch-protection rules (required checks, linear history, no force push); code scanning is still not configured (issue #16). The Dependabot docker pin comment also names `docker/sandbox.Dockerfile`.
+- AGENTS.md now says fork PR runs need maintainer approval and must not be approved (self-hosted runners), not that fork workflows are disabled.
