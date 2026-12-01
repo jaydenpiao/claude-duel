@@ -6,7 +6,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from claude_duel.app.budget import DEFAULT_PRICES, BudgetLimits, vendor_of, worst_input_rate
+from claude_duel.app.budget import DEFAULT_PRICES, BudgetLimits, list_rates, vendor_of, worst_input_rate
 from claude_duel.domain.models import TIMEOUTS_TO_VOID, AgentSpec, Purpose, Rules
 
 REFUNDED = TIMEOUTS_TO_VOID - 1  # paid attack calls past max_attempts: the refunded timeouts before a void
@@ -30,7 +30,7 @@ def estimate(rules: Rules, model: str, limits: BudgetLimits, agents: Sequence[Ag
     An agent with its own ``max_output_tokens`` (a thinking model) is assumed to use all of it on every reply,
     capped by the wallet as in the engine; the largest such cap prices every call."""
     row = DEFAULT_PRICES[model]
-    pout = row.output
+    _, pout = list_rates(row)
     pin = worst_input_rate(row)  # S20-2: estimate always uses the worst input rate (OpenAI cache write)
     own = [rules.output_cap(a.max_output_tokens) for a in agents if a.max_output_tokens is not None]
     out = max(own) if own else min(OUT_TOKENS, rules.output_cap())
@@ -66,8 +66,8 @@ def agent_usd(rules: Rules, model: str, *, worst: bool = True) -> float:
     reply at its full output cap (``Rules.output_cap`` per purpose), attacks bounded by the ledger stakes; else a
     typical match (no retries, ``OUT_TOKENS`` per reply). No API calls."""
     row = DEFAULT_PRICES[model]
-    pout = row.output
-    pin = worst_input_rate(row) if worst else row.input
+    _, pout = list_rates(row)
+    pin = worst_input_rate(row) if worst else list_rates(row)[0]
     challenges = rules.rounds * rules.challenges_per_round
 
     ratio = rules.ratio_for(vendor_of(model))
