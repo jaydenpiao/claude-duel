@@ -1,0 +1,1 @@
+- Dependabot groups all GitHub Actions bumps, and pip minor/patch bumps, into one weekly PR each, so the serial merge queue runs one CI cycle per ecosystem instead of one per package.

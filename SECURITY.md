@@ -12,7 +12,7 @@ Model-authored challenge code is untrusted. It is checked by an AST allowlist (`
 - gitleaks over full history
 - CodeQL `security-extended`, failing on any result (no upload: code scanning isn't enabled while the repo is private)
 - Trivy on the built image (fixable HIGH/CRITICAL fail) and on the Dockerfile; the release job re-scans before pushing to GHCR
-- Dependabot for pip, GitHub Actions and the Docker base image
+- Dependabot for pip, GitHub Actions and the Docker base image (actions and pip minor/patch bumps grouped into one weekly PR each)
 - All actions pinned to commit SHAs; every workflow defaults to `permissions: {}` and grants per job
 
 ## Branch protection

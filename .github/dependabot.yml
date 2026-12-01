@@ -6,6 +6,9 @@ updates:
       interval: weekly
     commit-message:
       prefix: bump
+    groups:
+      pip:  # one PR a week: each PR costs a full serial merge-queue cycle on the box runners
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -13,9 +16,9 @@ updates:
     commit-message:
       prefix: bump
     groups:
-      codeql:
+      actions:  # one PR a week for all action bumps (was one per action)
         patterns:
-          - "github/codeql-action/*"
+          - "*"
   - package-ecosystem: docker
     directory: /
     schedule:
