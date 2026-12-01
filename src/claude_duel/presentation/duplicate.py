@@ -6,7 +6,6 @@ from collections import Counter
 from collections.abc import Sequence
 
 from claude_duel.domain.duplicate import (
-    CLEAN_MARGIN_BOARDS,
     BoardCauses,
     DuplicateState,
     RefusalSplit,
@@ -53,7 +52,7 @@ def duplicate_view(
                 "boards": split.clean_boards,
                 "record": {"wins": split.clean.wins, "losses": split.clean.losses, "ties": split.clean.ties},
             }
-            if split.clean_boards >= CLEAN_MARGIN_BOARDS:
+            if split.clean_margin is not None:
                 like["margin"] = split.clean_margin
             out["refusals"] = split.refusals
             out["policy_blocked"] = split.policy_blocked
@@ -115,12 +114,12 @@ def _counts(row: dict[str, int]) -> str:
 def _refusal_lines(split: RefusalSplit) -> list[str]:
     flag = " · refusal-dominated" if split.refusal_dominated else ""
     like = f"like-for-like (descriptive, not a verdict): record {_record(split.clean)}"
-    if split.clean_boards >= CLEAN_MARGIN_BOARDS:
+    if split.clean_margin is not None:
         like += f" · margin {split.clean_margin:+d}"
     like += f" · {split.clean_boards} boards"
     return [
         f"refusals: {_counts(split.refusals)} · policy-blocked: {_counts(split.policy_blocked)}"
         f" · {split.refused_boards}/{split.boards} boards{flag}",
         like,
-        "build refusals are not counted yet",
+        "build refusals are not counted yet (#352)",
     ]

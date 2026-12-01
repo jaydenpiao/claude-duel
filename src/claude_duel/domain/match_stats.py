@@ -28,6 +28,14 @@ def record(diffs: Sequence[int]) -> Record:
     return Record(sum(d > 0 for d in diffs), sum(d < 0 for d in diffs), sum(d == 0 for d in diffs))
 
 
+def min_boards_for(alpha: float) -> int:
+    """Smallest n at which a unanimous sign-flip p = 2**(1-n) can be <= ``alpha``: ``ceil(1 + log2(1/alpha))``.
+
+    Default ``margin_alpha`` 0.035 is 6. Does not change RULES or SCHEMA.
+    """
+    return math.ceil(1 + math.log2(1 / alpha))
+
+
 def sign_test_p(wins: int, losses: int) -> float:
     """Exact two-sided sign test on decided boards (ties dropped); 1.0 when nothing was decided."""
     n = wins + losses
