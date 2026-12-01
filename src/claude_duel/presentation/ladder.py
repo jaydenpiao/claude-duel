@@ -184,6 +184,10 @@ class LadderTicker:
                 if d.get(flag):
                     self.counts[flag] += 1
                     self._say(f"  {d['agent']} {d['purpose']} reply {flag}")
+        elif e.type == ev.CALL_TIMED_OUT:  # S19-3: the kept (likely billed) reservation counts in the running spend
+            self.usd += float(d["usd"])
+            self.counts["timed_out"] += 1
+            self._say(f"  {d['agent']} {d.get('purpose') or 'call'} timed out (${float(d['usd']):.4f} kept)")
         elif e.type in (ev.BUILD_REJECTED, ev.CHALLENGE_TIMEOUT, ev.MATCH_FAILED, ev.MATCH_CAPPED):
             self.counts[e.type] += 1
             self._say(f"  {e.type.replace('_', ' ')}")

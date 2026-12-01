@@ -1,0 +1,1 @@
+- Documented the accepted crash window between a kept timeout's ledger line and its `call_timed_out` checkpoint (S19-4).
