@@ -53,7 +53,7 @@ On show-1, Opus 5.5 refused **9** attack replies and Sol 6.2 refused **0** (type
 `AttackAttempt.refused` flags in the event logs; policy-blocked 0 / 0, counted apart from model refusals). The
 refusals were on boards 3–5; boards 1–2 had none. Like-for-like (descriptive, not a verdict): record 0-2-0 on
 those 2 boards — no clean winner or margin, because fewer than 6 clean boards remain. Build refusals are not
-counted yet. This is n=5, so the official verdict stays "inconclusive" (the margin test cannot reach p <= 0.035)
+counted yet (#352). This is n=5, so the official verdict stays "inconclusive" (the margin test cannot reach p <= 0.035)
 and is still Sol 5-0; the clean cut is not a ranking.
 
 Black Box Arena v2 (pages fetched 2026-11-30) reports a like-for-like cut for the same Sol/Astra 6.2 high models:
