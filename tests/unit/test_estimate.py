@@ -15,7 +15,7 @@ MODEL = "gpt-4o-mini"
 
 def _blended(model: str) -> float:
     pin, pout = list_rates(DEFAULT_PRICES[model])
-    pin = worst_input_rate(model, pin)  # the worst case prices an OpenAI input token as a cache write (S20-2)
+    pin = worst_input_rate(DEFAULT_PRICES[model])  # worst case: OpenAI input as a cache write (S20-2)
     return (IN_TOKENS * pin + OUT_TOKENS * pout) / (IN_TOKENS + OUT_TOKENS) / 1_000_000
 
 
