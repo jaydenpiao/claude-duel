@@ -13,4 +13,4 @@ Enter
 Show
 Type "duel run --match-id demo --pace 0.1"
 Enter
-Sleep 12.5s
+Sleep 24s
