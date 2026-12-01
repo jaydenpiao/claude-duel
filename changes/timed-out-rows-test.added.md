@@ -1,2 +1,3 @@
 - `duel sync` `rows()` now has a test that kept timeouts become `duel.calls` rows; `LadderTicker.counts` (write-only) is dropped.
 - Clarify that the 2nd in-scope `cyber_policy` block stops the match (a ladder step pauses); look up an estimate price row once; comment that the showcase `run_date` is the plan cutoff as run, not the run day.
+- The image-pin test now asserts the sandbox Trivy step's `image-ref`, `ignore-unfixed`, and `exit-code` (and the `docker build -f docker/sandbox.Dockerfile` line), not just that the tag string appears in the workflow.
