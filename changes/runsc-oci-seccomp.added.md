@@ -1,1 +1,1 @@
-- Under runsc 20261123.1, `--oci-seccomp` is on by default: add an integration test that a profile-denied syscall fails (skipped when runsc is absent), and note 20261123.2 without bumping the pin.
+- Under runsc 20261123.1, `--oci-seccomp` is on by default: add an integration test that a profile-denied syscall fails (skipped when runsc is absent), and note 20261123.2 without bumping the pin. The personality test picks the syscall number for the host arch (skip if unknown).

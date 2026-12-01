@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import platform
 import subprocess
 import time
 import uuid
@@ -174,12 +175,14 @@ def test_runsc_runtime_runs_hardened(docker_cmd: tuple[str, ...]) -> None:
     assert _leftover(docker_cmd) == ""
 
 
-# SYS_personality is 135 on x86_64. Docker's default profile allows it; ours denies it (S16-1). Under runsc
-# 20261123.1, --oci-seccomp is on by default, so the arena profile must also yield EPERM inside gVisor.
+# SYS_personality is 135 on x86_64 and 92 on aarch64. Docker's default profile allows it; ours denies it
+# (S16-1). Under runsc 20261123.1, --oci-seccomp is on by default, so the arena profile must also yield
+# EPERM inside gVisor.
+_PERSONALITY_NR = {"x86_64": 135, "AMD64": 135, "aarch64": 92, "arm64": 92}
 PERSONALITY = r"""
 import ctypes, os
 libc = ctypes.CDLL(None, use_errno=True)
-n = libc.syscall(135, 0)
+n = libc.syscall(%d, 0)
 print("personality", n, ctypes.get_errno(), flush=True)
 os._exit(0)
 """
@@ -187,10 +190,13 @@ os._exit(0)
 
 def test_runsc_oci_seccomp_denies_a_profile_syscall(docker_cmd: tuple[str, ...]) -> None:
     """A syscall our seccomp.json denies must fail under runsc, not only under runc."""
+    nr = _PERSONALITY_NR.get(platform.machine())
+    if nr is None:
+        pytest.skip(f"SYS_personality number unknown on {platform.machine()}")
     if "runsc" not in docker_runtimes(docker_cmd):
         pytest.skip("gVisor runsc runtime not registered")
     gv = DockerSandbox(docker_cmd, name_prefix=PREFIX, runtime="runsc")
-    r = _raw(gv, docker_cmd, PERSONALITY)
+    r = _raw(gv, docker_cmd, PERSONALITY % nr)
     assert r.stdout.split() == ["personality", "-1", "1"]  # EPERM from the arena profile
     assert _leftover(docker_cmd) == ""
 
