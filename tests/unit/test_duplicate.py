@@ -377,5 +377,7 @@ def test_clean_margin_follows_margin_alpha() -> None:
     per = [_causes({"gpt-x": 1})] + [_causes()] * 5
     lines = "\n".join(duplicate_lines(st, True, [], per))
     assert "like-for-like (descriptive, not a verdict): record 5-0-0 · margin +50 · 5 boards" in lines
-    hidden_like = [ln for ln in duplicate_lines(_state([10] * 6, rule=MARGIN), True, [], per) if ln.startswith("like-for-like")]
+    hidden_like = [
+        ln for ln in duplicate_lines(_state([10] * 6, rule=MARGIN), True, [], per) if ln.startswith("like-for-like")
+    ]
     assert hidden_like == ["like-for-like (descriptive, not a verdict): record 5-0-0 · 5 boards"]
