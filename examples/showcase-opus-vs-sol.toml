@@ -4,7 +4,7 @@
 # With 5 boards the fixed-board margin test can never reach p <= 0.035 (the smallest sign-flip p at n=5 is 0.0625),
 # so the result was "inconclusive" by construction although Sol won every board. For a new run that can call a
 # winner, pass `--boards 6` or more (p 0.031 at 6 unanimous boards).
-run_date = "2026-11-20"
+run_date = "2026-11-20"  # the plan's cutoff date as run (digest), not the run day
 
 [sides]
 a = ["claude-opus-5-5"]
