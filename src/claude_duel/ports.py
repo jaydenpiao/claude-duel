@@ -9,10 +9,9 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from claude_duel.domain.models import Event, MatchState, SandboxLimits
+from claude_duel.domain.models import Event, MatchState, Purpose, SandboxLimits
 from claude_duel.domain.results import MatchProjection, RatingRow, RunCounts, RunStatus, Stored
 
-Purpose = Literal["build", "attack", "allocate"]
 KilledReason = Literal["wall", "signal", "output"]
 KILL_WALL: KilledReason = "wall"
 KILL_SIGNAL: KilledReason = "signal"
@@ -43,16 +42,25 @@ class Completion(BaseModel):
     input_tokens: int
     output_tokens: int
     reasoning_tokens: int = 0  # thinking/reasoning tokens, already inside output_tokens and billed as output
+    cached_input_tokens: int = 0  # OpenAI cache reads, already inside input_tokens (row cache-read multiplier)
+    cache_write_tokens: int = 0  # OpenAI cache writes, already inside input_tokens (row cache-write multiplier)
     truncated: bool = False  # the vendor stopped at max_tokens, so the answer is cut off
     reasoning_effort: str | None = None  # the effort the adapter actually sent (None = vendor default)
     refused: bool = False  # the vendor declined to answer (safety classifier); omitted from the log when false
+    policy_blocked: bool = False  # engine-set: a vendor account policy block (cyber_policy), scored as a refusal
     reasoning_summary: str = (
         ""  # vendor-written summary of the thinking when it returns one (never raw chain of thought)
     )
+    units: int | None = None  # engine-set arena units (Rules.accounting = "arena"); None: vendor tokens count
 
     @property
     def total_tokens(self) -> int:
         return self.input_tokens + self.output_tokens
+
+    @property
+    def spent_tokens(self) -> int:
+        """What stakes, the clock and wallets count: arena units when set, else vendor tokens."""
+        return self.units if self.units is not None else self.total_tokens
 
 
 class LLMProvider(Protocol):
@@ -110,9 +118,50 @@ class SpendLedger(Protocol):
 
     def spent_usd(self, prefix: str) -> float: ...
 
-    def reserve(self, match_id: str, model: str, usd: float) -> str: ...
+    def reserve(
+        self,
+        match_id: str,
+        model: str,
+        usd: float,
+        caps: Sequence[tuple[str, str, float]] = (),
+        key: str | None = None,
+    ) -> str:
+        """Append a worst-case entry. Under one exclusive lock: refuse if any ``(label, prefix, max_usd)`` cap would
+        pass, and replace an open reservation already holding ``key`` (one attempt, one reservation)."""
+        ...
 
-    def record(self, match_id: str, model: str, tokens: int, usd: float, settles: str | None = None) -> None: ...
+    def record(
+        self,
+        match_id: str,
+        model: str,
+        tokens: int,
+        usd: float,
+        settles: str | None = None,
+        key: str | None = None,
+    ) -> None:
+        """Append a charge (with ``key``, the attempt's)."""
+        ...
+
+    def charged(self, key: str) -> bool:
+        """True once a charge for the attempt ``key`` is in the ledger."""
+        ...
+
+
+class ReplyStore(Protocol):
+    """Durable provider replies by attempt key, so a resume after a crash between an attempt's charge and its own
+    event reuses the reply instead of paying again. Money lives in ``SpendLedger``; this holds only the text."""
+
+    def keep(self, key: str, reply: dict[str, Any]) -> None:
+        """Store the reply durably (before the charge line that refers to it)."""
+        ...
+
+    def get(self, key: str) -> dict[str, Any] | None:
+        """The kept reply, or None."""
+        ...
+
+    def forget(self, key: str) -> None:
+        """Drop the kept reply once the attempt's own event is durable."""
+        ...
 
 
 class EventLog(Protocol):

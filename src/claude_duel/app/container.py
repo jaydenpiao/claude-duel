@@ -22,6 +22,7 @@ from claude_duel.adapters.store.event_log import FileEventLog
 from claude_duel.adapters.store.file_store import FileLock, FileMatchStore
 from claude_duel.adapters.store.gcs import GcloudUploader
 from claude_duel.adapters.store.ledger import FileSpendLedger
+from claude_duel.adapters.store.replies import FileReplyStore
 from claude_duel.adapters.store.results_sql import (
     Executor,
     SqlResults,
@@ -52,7 +53,7 @@ def make_provider(agent: AgentSpec, settings: Settings, metrics: Metrics) -> LLM
     key = settings.api_keys.get(vendor.name)
     if key is None:
         raise ConfigError(f"agent uses {vendor.name} but {vendor.key_env} is not set")
-    inner = FACTORIES[vendor.name](key, model, timeout)
+    inner = FACTORIES[vendor.name](key, model, timeout, settings.store_dir)
     return RetryingProvider(
         inner, metrics, max_retries=settings.provider_max_retries, deadline_s=settings.provider_call_deadline
     )
@@ -112,6 +113,11 @@ def build_duplicate_log(settings: Settings) -> FileEventLog:
     return FileEventLog(settings.store_dir, suffix=".duplicate.jsonl")
 
 
+def build_ladder_log(settings: Settings) -> FileEventLog:
+    """No-fluke ladder logs, ``<ladder_id>.ladder.jsonl``, same hash chain."""
+    return FileEventLog(settings.store_dir, suffix=".ladder.jsonl")
+
+
 def build_metrics(settings: Settings, match_id: str, summary: Metrics) -> Metrics:
     """The in-memory summary, plus the JSON-lines sink when ``metrics = "jsonl"`` (#11)."""
     if settings.metrics == "log":
@@ -128,6 +134,10 @@ def build_ledger(settings: Settings) -> FileSpendLedger:
     return FileSpendLedger(settings.store_dir / "ledger.jsonl")
 
 
+def build_replies(settings: Settings) -> FileReplyStore:
+    return FileReplyStore(settings.store_dir / "replies")
+
+
 def build_budget(settings: Settings, override: RunOverride | None = None) -> CostBudget:
     """One per process invocation: its run counters are what ``run_max_calls``/``run_max_usd`` cap.
 
@@ -137,7 +147,7 @@ def build_budget(settings: Settings, override: RunOverride | None = None) -> Cos
     if override is not None:
         # model_validate, not model_copy: the field validators must run on the raised value
         limits = BudgetLimits.model_validate({**limits.model_dump(), override.field: override.value})
-    return CostBudget(limits, build_ledger(settings), DEFAULT_PRICES, override)
+    return CostBudget(limits, build_ledger(settings), DEFAULT_PRICES, override, build_replies(settings))
 
 
 def gate_agent(settings: Settings, agents: tuple[AgentSpec, AgentSpec]) -> AgentSpec:

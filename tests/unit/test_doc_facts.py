@@ -13,6 +13,12 @@ def _unreleased() -> str:
     return CHANGELOG.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
 
 
+def _unreleased_with_fragments() -> str:
+    """Unreleased plus the changelog fragments not folded in yet (changes/, see scripts/changelog.py)."""
+    frags = sorted(p for p in (ROOT / "changes").glob("*.md") if p.name != "README.md")
+    return _unreleased() + "".join(p.read_text(encoding="utf-8") for p in frags)
+
+
 def test_unreleased_has_each_section_once() -> None:
     heads = re.findall(r"^### (\w+)", _unreleased(), re.MULTILINE)
     assert heads
@@ -20,7 +26,7 @@ def test_unreleased_has_each_section_once() -> None:
 
 
 def test_accepted_adr_open_boxes_wait_on_unmerged_work() -> None:
-    merged = set(re.findall(r"#(\d+)", _unreleased()))
+    merged = set(re.findall(r"#(\d+)", _unreleased_with_fragments()))
     for p in (ROOT / "docs" / "adr").glob("*.md"):
         text = p.read_text(encoding="utf-8")
         if "accepted" not in text.split("\n", 3)[2].lower():

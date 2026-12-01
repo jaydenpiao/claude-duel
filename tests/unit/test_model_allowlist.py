@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_duel.app.budget import DEFAULT_PRICES, PREMIUM, check_model_allowed, vendor_of
+from claude_duel.app.budget import DEFAULT_PRICES, PREMIUM, check_model_allowed, list_rates, vendor_of
 from claude_duel.config import load_settings
 from claude_duel.domain.errors import ConfigError
 
@@ -36,7 +36,7 @@ def test_every_allowed_model_passes() -> None:
 
 def test_fable_5_2_is_premium_at_list_price() -> None:
     """Standard Anthropic list, 2026-11-13: $8 / $40 per 1M input/output tokens."""
-    assert DEFAULT_PRICES["claude-fable-5-2"] == (8.00, 40.00)
+    assert list_rates(DEFAULT_PRICES["claude-fable-5-2"]) == (8.00, 40.00)
     assert "claude-fable-5-2" in PREMIUM
     with pytest.raises(ConfigError, match="premium"):
         check_model_allowed("claude-fable-5-2")
@@ -50,7 +50,7 @@ def test_fable_5_2_is_premium_at_list_price() -> None:
 )
 def test_gpt_6_2_lineup_is_premium_at_list_price(model: str, price: tuple[float, float]) -> None:
     """Standard OpenAI list, 2026-11-19, short context."""
-    assert DEFAULT_PRICES[model] == price
+    assert list_rates(DEFAULT_PRICES[model]) == price
     with pytest.raises(ConfigError, match="premium"):
         check_model_allowed(model)
     check_model_allowed(model, allow_premium=True)

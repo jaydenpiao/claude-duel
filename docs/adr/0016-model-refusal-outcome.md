@@ -34,6 +34,10 @@ sentinel; challenge stdout that would equal one is rewritten before it is stored
 - Allocate (ledger): even-split fallback, same as an invalid or truncated allocation.
 - Difficulty gate: a refused probe is inconclusive, not held and not solved. The
   challenge stays valid and is not marked `probe_solved`.
+- Truncation uses the same pattern: `AttackAttempt.truncated` is set only by the engine
+  for a twice-truncated attack reply, never from output text (a challenge could print
+  the sentinel). Duplicate play scores it like a refusal and counts it per agent on the
+  board; it no longer voids the board (truncation rates differ by vendor).
 - Replay, the match card, the arena, and the public event projection label a refusal
   when the field is present; matches with none look as they did before.
 
@@ -43,3 +47,11 @@ declines an attack spends that try and may still capture on a later one; if it
 never captures, the defense award still pays. Old logs replay and rescore
 unchanged. Real-model spend is unchanged until a match is actually run; this ADR
 adds no vendor calls.
+
+Addendum (S17-3, S18-5): OpenAI's account-level `cyber_policy` block is not a model refusal, but a first block on
+an attack call is scored like one in every mode (not only the ladder): the try is spent at $0 (no output, no stake
+or clock debit) and never forfeits. A vendor's second block, or a block on any non-attack call, stops the match at
+once. In the ladder, `play_ladder` resets the per-vendor counter at the start of each step and a stop pauses the
+ladder (`ladder_paused`); the step's decided boards are kept and the next run resumes it. Outside a ladder
+(duplicate, series, tournament) the counter lives on the process's `CostBudget`, so the 2nd block from one vendor
+anywhere in that process stops the current match.

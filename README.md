@@ -23,7 +23,9 @@ duel replay demo --transcript       # refold the event log and verify scores
 duel replay demo --view arena       # re-watch a finished match in the arena view from its log ($0, no API calls)
 duel replay demo --verify           # also re-run logged ghost runs in the sandbox ($0 API)
 duel series --games 3                # best-of-3: one normal match per game, sides alternate, then verified
-duel duplicate --boards-max 8         # no-fluke: mirrored boards (seats swap), clipped, sign test/SPRT, verified
+DUEL_MODE=ladder duel duplicate     # no-fluke: mirrored boards (seats swap), clipped, summed-margin test, verified
+duel ladder examples/ladder-fake.toml --dry-run  # no-fluke ladder plan: worst and typical $ per step; refuses over cap
+duel ladder-compare RUN1 RUN2        # two runs of one plan: each matchup and the ordering agree or too close to call
 duel tournament                     # round robin (<= 6) or Swiss over the config's [[tournament.entrants]];
                                     # [tournament] pool = true adds a shared, CTFd-decayed challenge pool
 duel ratings                        # offline Elo + Bradley-Terry (95% CI) over every completed match
@@ -41,6 +43,23 @@ To use OpenAI, set `provider = "openai"` on the agents in a config file, as in `
 `duel duplicate` (no-fluke play) on the fake provider, $0: mirrored boards with seats swapped, then the call and a verify pass.
 
 ![`duel duplicate` on the fake provider: mirrored boards, record, verdict, verified](docs/duplicate.gif)
+
+## Real-model results (2026-11-28)
+Spend so far: about $30 on real models ($18.67 through the Nov 1 demos, then $6.54 on the 2026-11-28 pilots and $4.74 on the showcase). The $11.3 on these later runs stayed inside the owner's caps. Full write-up, caps and how to reproduce: [docs/runs/2026-11-28-pilots-and-showcase.md](docs/runs/2026-11-28-pilots-and-showcase.md).
+
+| run | pairing | boards | result | cost |
+|---|---|---|---|---|
+| pilot 4, r1 and r2 | claude-haiku-5-5 vs gpt-6-luna | 34 + 34 | Luna won both (3-30-1 and 8-21-5); the two runs agree | $1.05 |
+| pilot 4, mirror | gpt-6-luna vs itself | 34 | 19-15, seat effect +7.0 a board (p 0.49): noise | $0.57 |
+| showcase `show-1` | claude-opus-5-5 vs gpt-6.2-sol | 5 | Sol won all 5 boards (captured 10/10 of Opus's challenges); "inconclusive" because 5 boards cannot reach p <= 0.035 | $4.74 |
+
+Attack-reply truncation fell from 20.8% to 8.3% (Haiku) and 3.9% (Luna) after one vendor-neutral attack cap. **The full
+`ladder-final` ladder (8 models, 34 boards a pairing) has not been run:** its calibrated estimate is $585.79 (worst case
+$2936.62, ladder cap $675).
+
+![Highlights of the Opus 5.5 vs Sol 6.2 showcase match (4x speed)](docs/show-1.gif)
+
+Reproduce (needs both API keys; Docker with gVisor): `duel --config configs/eval.toml ladder examples/ladder-pilot.toml --dry-run`, then run it twice with `--ladder-id`, then `duel ladder-compare`. The showcase plan is `examples/showcase-opus-vs-sol.toml` (use `--boards 6` or more for a verdict).
 
 ## Architecture
 ```mermaid

@@ -54,15 +54,41 @@ MODES["ledger_deep"] = MODES["ledger"].model_copy(update={"mode": "ledger_deep",
 # No-fluke ladder (design-no-fluke): short flat-weight rounds, one challenge a side, no seeded terrain luck.
 # Played as duplicate boards (`duel duplicate`); keystone and heat stay, since they reward skill.
 _LEDGER = MODES["ledger"]
+LADDER_ATTACK_CAP = (
+    14_000  # arena units per attack reply; ladder TOMLs set caps.attack to this (test_ladder_attack_cap)
+)
+LADDER_TRY_INPUT = 1_000  # stake room for an attack prompt's input (runs 2-3: median 301 units, max 461)
+LADDER_TRY_UNITS = LADDER_ATTACK_CAP + LADDER_TRY_INPUT  # one full try: prompt in, a full cap out
+LADDER_MAX_ATTEMPTS = 3
 assert _LEDGER.ledger is not None
 MODES["ladder"] = _LEDGER.model_copy(
     update={
         "mode": "ladder",
         "rounds": 1,
         "challenges_per_round": 1,
-        "max_attempts": 3,
+        "max_attempts": LADDER_MAX_ATTEMPTS,
         "scoring": ScoringRule(kind="ledger", round_weight="flat"),
-        "ledger": _SEALED.model_copy(update={"terrain": "none"}),
+        # Stakes and the try floor (history: pilot 2026-11-26 min_alloc 6000; run 2 min_try_units 5000): an attack's
+        # max_tokens is cut to the stake left, and hidden reasoning that hits the cut returns no answer. No vendor lets
+        # us cap thinking inside max_tokens, so stakes are the vendor-neutral lever. Pilot run 3 (2026-11-28, jayden:
+        # one change for all models): 45 of Haiku's 216 attacks truncated, all thinking, 25 at the full 8000-unit cap.
+        # A right-censored lognormal fit of runs 2-3 puts Haiku's 95th-percentile attack reply at ~13.8k units (Luna's
+        # ~2.7k), hence LADDER_ATTACK_CAP. A try needs room for its prompt plus a full cap (min_try_units; the floor is
+        # on stake room only, never on opponent-authored prompt bytes, S18-6), every stake funds one full try
+        # (min_alloc) and the pool funds max_attempts of them.
+        "ledger": _SEALED.model_copy(
+            update={
+                "terrain": "none",
+                "min_alloc": LADDER_TRY_UNITS,
+                "attack_tokens": LADDER_MAX_ATTEMPTS * LADDER_TRY_UNITS,
+                "min_try_units": LADDER_TRY_UNITS,
+            }
+        ),
+        "neutral_ids": True,  # models see seats (p1/p2), never model or vendor names
+        # stakes, clock and caps in vendor-neutral units; Claude's ratio is 1/1.594, its input tokens over GPT's on
+        # identical prompts (fairness audit 2026-11-19); re-pin from logged input_bytes / input_tokens per vendor
+        "accounting": "arena",
+        "arena_ratio": {"anthropic": 0.63, "openai": 1.0},
     }
 )
 
