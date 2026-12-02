@@ -176,8 +176,8 @@ def test_runsc_runtime_runs_hardened(docker_cmd: tuple[str, ...]) -> None:
 
 
 # SYS_personality is 135 on x86_64 and 92 on aarch64. Docker's default profile allows it; ours denies it
-# (S16-1). Under runsc 20261123.1, --oci-seccomp is on by default, so the arena profile must also yield
-# EPERM inside gVisor.
+# (S16-1). Under runsc that is EPERM only when --oci-seccomp is on (default true since 20261123.1; older
+# runsc such as the CI VMs' 20261026.0 defaults off unless Docker passes runtimeArgs --oci-seccomp).
 _PERSONALITY_NR = {"x86_64": 135, "AMD64": 135, "aarch64": 92, "arm64": 92}
 PERSONALITY = r"""
 import ctypes, os
