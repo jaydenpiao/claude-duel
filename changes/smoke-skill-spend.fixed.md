@@ -1,0 +1,1 @@
+- run-smoke-match skill quotes the current spend line (`$X this match · $Y of $33 cap`) and the $33 lifetime ceiling (L164).
