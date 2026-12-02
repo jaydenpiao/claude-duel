@@ -1,1 +1,2 @@
 - run-smoke-match skill quotes the current spend line (`$X this match · $Y of $33 cap`) and the $33 lifetime ceiling (L164).
+- The run-smoke-match skill says the arena ends on the spend line, not the old burn line.
