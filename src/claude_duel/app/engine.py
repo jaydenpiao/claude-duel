@@ -995,7 +995,13 @@ class MatchEngine:
                 self._metrics.incr("model.malformed", purpose="attack")
             out = TRUNCATED if cut else REFUSED
             return AttackAttempt(
-                payload=MALFORMED, output=out, tokens=tokens, usd_micros=micros, refused=not cut, truncated=cut
+                payload=MALFORMED,
+                output=out,
+                tokens=tokens,
+                usd_micros=micros,
+                refused=not cut,
+                truncated=cut,
+                policy_blocked=completion.policy_blocked,
             )
         try:
             move = agents.parse_attack(completion.text)
