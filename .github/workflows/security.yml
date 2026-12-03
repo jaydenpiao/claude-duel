@@ -56,7 +56,7 @@ jobs:
           queries: security-extended
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
         with:
-          upload: never # private repo without code scanning; results are gated below
+          upload: never # code scanning is not configured (issue #16); results are gated below
           output: sarif
       - name: fail on any finding
         run: |
