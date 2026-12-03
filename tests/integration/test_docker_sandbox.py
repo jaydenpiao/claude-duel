@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import platform
 import subprocess
 import time
 import uuid
@@ -174,6 +175,32 @@ def test_runsc_runtime_runs_hardened(docker_cmd: tuple[str, ...]) -> None:
     assert _leftover(docker_cmd) == ""
 
 
+# SYS_personality is 135 on x86_64 and 92 on aarch64. Docker's default profile allows it; ours denies it
+# (S16-1). Under runsc that is EPERM only when --oci-seccomp is on (default true since 20261123.1; older
+# runsc such as the CI VMs' 20261026.0 defaults off unless Docker passes runtimeArgs --oci-seccomp).
+_PERSONALITY_NR = {"x86_64": 135, "AMD64": 135, "aarch64": 92, "arm64": 92}
+PERSONALITY = r"""
+import ctypes, os
+libc = ctypes.CDLL(None, use_errno=True)
+n = libc.syscall(%d, 0)
+print("personality", n, ctypes.get_errno(), flush=True)
+os._exit(0)
+"""
+
+
+def test_runsc_oci_seccomp_denies_a_profile_syscall(docker_cmd: tuple[str, ...]) -> None:
+    """A syscall our seccomp.json denies must fail under runsc, not only under runc."""
+    nr = _PERSONALITY_NR.get(platform.machine())
+    if nr is None:
+        pytest.skip(f"SYS_personality number unknown on {platform.machine()}")
+    if "runsc" not in docker_runtimes(docker_cmd):
+        pytest.skip("gVisor runsc runtime not registered")
+    gv = DockerSandbox(docker_cmd, name_prefix=PREFIX, runtime="runsc")
+    r = _raw(gv, docker_cmd, PERSONALITY % nr)
+    assert r.stdout.split() == ["personality", "-1", "1"]  # EPERM from the arena profile
+    assert _leftover(docker_cmd) == ""
+
+
 # A same-uid ptrace of the in-container `timeout` watchdog stops it (state T), so its wall kill never fires.
 PTRACE = r"""
 import ctypes, os
@@ -213,7 +240,9 @@ def test_host_deadline_removes_a_container_whose_watchdog_is_stopped(
         cleanup=lambda: subprocess.run(rm, capture_output=True, check=False),
     )
     assert time.monotonic() - started < HOST_DEADLINE + REAP_MARGIN
-    # gVisor (runsc, forced on CI) denies the attach itself, so nothing freezes and the run ends normally.
+    # This case strips our custom profile (Docker's default allows ptrace). On runc the attach can freeze
+    # `timeout` and the host deadline must still reap the container. runsc may deny the attach itself
+    # (gVisor's sentry, and from 20261123.1 the default OCI profile), in which case the run ends normally.
     assert r.timed_out or r.stdout.split() == ["attach", "-1"]
     assert _leftover(docker_cmd) == ""
 
