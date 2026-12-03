@@ -6,6 +6,12 @@ updates:
       interval: weekly
     commit-message:
       prefix: bump
+    groups:
+      pip:  # one PR a week: each PR costs a full serial merge-queue cycle on the box runners
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: pytest
+        versions: [">=9.2.0"]  # 9.2 ignores xdist_group; postgres results-db tests collide on role create (#275)
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -13,9 +19,9 @@ updates:
     commit-message:
       prefix: bump
     groups:
-      codeql:
+      actions:  # one PR a week for all action bumps (was one per action)
         patterns:
-          - "github/codeql-action/*"
+          - "*"
   - package-ecosystem: docker
     directory: /
     schedule:
@@ -23,4 +29,4 @@ updates:
     commit-message:
       prefix: bump
     ignore:
-      - dependency-name: python  # pin is DEFAULT_IMAGE + Dockerfile ARG; bump both by hand
+      - dependency-name: python  # pin is DEFAULT_IMAGE + both Dockerfile ARGs (Dockerfile, docker/sandbox.Dockerfile); bump all by hand
