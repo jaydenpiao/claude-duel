@@ -229,7 +229,7 @@ def duplicate(settings: Settings, args: argparse.Namespace) -> int:
     state = play_duplicate(settings, dup_id, rule, build_metrics(settings, dup_id, InMemoryMetrics()))
     report = verify_duplicate(settings, dup_id)
     if args.format == "json":
-        print(json.dumps(duplicate_view(state, report.consistent, report.mismatches)))
+        print(json.dumps(duplicate_view(state, report.consistent, report.mismatches, report.causes_by_board)))
     else:
-        print("\n".join(duplicate_lines(state, report.consistent, report.mismatches)))
+        print("\n".join(duplicate_lines(state, report.consistent, report.mismatches, report.causes_by_board)))
     return 0 if report.consistent and state.done() else 1
