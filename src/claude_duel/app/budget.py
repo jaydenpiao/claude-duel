@@ -80,7 +80,8 @@ PREMIUM: frozenset[str] = frozenset(
 )
 
 
-POLICY_BLOCKS_TO_PAUSE = 2  # the 2nd cyber_policy block from one vendor in a ladder step pauses the ladder (S18-5)
+# the 2nd cyber_policy block from one vendor in scope stops the match (a ladder step pauses; S18-5)
+POLICY_BLOCKS_TO_PAUSE = 2
 
 
 def vendor_of(model: str) -> str:

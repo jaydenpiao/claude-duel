@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
 from typing import TYPE_CHECKING, Any, TextIO, cast
 
 from claude_duel.app.budget import vendor_of
@@ -158,7 +157,6 @@ class LadderTicker:
         self._out = out
         self.halves = 0
         self.usd = 0.0
-        self.counts: Counter[str] = Counter()
 
     def _say(self, line: str) -> None:
         self._out.write(line + "\n")
@@ -179,17 +177,21 @@ class LadderTicker:
             outcome = "captured" if a["solved"] else "held"
             self._say(f"  {a['attacker']} vs {a['challenge_id']}: {outcome} in {a['attempts']} tries")
         elif e.type == ev.CALL_CHARGED:
-            self.usd += float(d["usd"])
-            for flag in ("truncated", "refused"):
-                if d.get(flag):
-                    self.counts[flag] += 1
-                    self._say(f"  {d['agent']} {d['purpose']} reply {flag}")
+            self._charged(d)
         elif e.type == ev.CALL_TIMED_OUT:  # S19-3: the kept (likely billed) reservation counts in the running spend
-            self.usd += float(d["usd"])
-            self.counts["timed_out"] += 1
-            self._say(f"  {d['agent']} {d.get('purpose') or 'call'} timed out (${float(d['usd']):.4f} kept)")
+            self._timed_out(d)
         elif e.type in (ev.BUILD_REJECTED, ev.CHALLENGE_TIMEOUT, ev.MATCH_FAILED, ev.MATCH_CAPPED):
-            self.counts[e.type] += 1
             self._say(f"  {e.type.replace('_', ' ')}")
         elif e.type == ev.STAGE_CHANGED and d.get("to") == "complete":
             self._say(f"  half done · ${self.usd:.4f} so far")
+
+    def _charged(self, d: dict[str, Any]) -> None:
+        self.usd += float(d["usd"])
+        for flag in ("truncated", "refused"):
+            if d.get(flag):
+                self._say(f"  {d['agent']} {d['purpose']} reply {flag}")
+
+    def _timed_out(self, d: dict[str, Any]) -> None:
+        usd = float(d["usd"])
+        self.usd += usd
+        self._say(f"  {d['agent']} {d.get('purpose') or 'call'} timed out (${usd:.4f} kept)")
