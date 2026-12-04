@@ -58,3 +58,8 @@ once. In the ladder, `play_ladder` resets the per-vendor counter at the start of
 ladder (`ladder_paused`); the step's decided boards are kept and the next run resumes it. Outside a ladder
 (duplicate, series, tournament) the counter lives on the process's `CostBudget`, so the 2nd block from one vendor
 anywhere in that process stops the current match.
+
+Addendum (descriptive by-role split): a fully refused or policy-blocked offense is no result for both roles in
+`roles()` — the author is not credited a hold or a build, and the attacker is not credited a miss. Official board
+scores still pay the defense award when the attacker never captures. show-1: Opus held 0/10 and captured 1/8, Sol
+held 7/8 and captured 10/10 (was 9/10 when refused offenses still counted as holds).

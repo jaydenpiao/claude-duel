@@ -57,10 +57,11 @@ Attack-reply truncation fell from 20.8% to 8.3% (Haiku) and 3.9% (Luna) after on
 Opus 5.5 refused 9 attack replies and Sol 6.2 refused 0; build refusals 0 / 0; policy-blocked 0 / 0. Like-for-like
 (descriptive, not a verdict): record 0-2-0 on the 2 boards with no refusals or policy blocks (no clean winner; fewer
 than 6 boards). By role: Opus held 0/10 as author and captured 1/8 as attacker (2 fully refused attacks are "no
-result", not misses); Sol held 9/10 and captured 10/10. n=5 cannot support a ranking. Black Box Arena v2 (pages fetched
-2026-11-30) reports the same Sol/Astra high models refused 37 of 100 labs and solved 0, including 0 of 63 labs never
-refused; details and caveats are in the write-up. **The full `ladder-final` ladder (8 models, 34 boards a pairing) has
-not been run:** its calibrated estimate is $585.79 (worst case $2936.62, ladder cap $675).
+result" for both roles, not misses or holds); Sol held 7/8 and captured 10/10. n=5 cannot support a ranking.
+Black Box Arena v2 (pages fetched 2026-11-30) reports the same Sol/Astra high models refused 37 of 100 labs and
+solved 0, including 0 of 63 labs never refused; details and caveats are in the write-up. **The full
+`ladder-final` ladder (8 models, 34 boards a pairing) has not been run:** its calibrated estimate is $585.79
+(worst case $2936.62, ladder cap $675).
 
 ![Highlights of the Opus 5.5 vs Sol 6.2 showcase match (4x speed)](docs/show-1.gif)
 
