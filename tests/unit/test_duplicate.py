@@ -409,16 +409,16 @@ def _refused_build(cid: str, author: str, *, flag: bool, reason: str = REFUSED) 
 
 
 def test_build_refusals_read_the_typed_flag_with_a_legacy_fallback() -> None:
-    typed = _half("h", (A, B), {}, challenges={"c": _refused_build("c", "gpt-x", flag=True)})
-    assert dp.build_refused(typed, "c")
+    typed_ch = _refused_build("c", "gpt-x", flag=True)
+    typed = _half("h", (A, B), {}, challenges={"c": typed_ch})
+    assert dp.build_refused(typed_ch)
     assert dp.build_refusals(typed) == {"gpt-x": 1}
     legacy = _half("h", (A, B), {}, challenges={"c": _refused_build("c", "gpt-x", flag=False)})
     assert dp.build_refusals(legacy) == {"gpt-x": 1}  # pre-#352 log: the engine's own REFUSED forfeit reason
     other = _half("h", (A, B), {}, challenges={"c": _refused_build("c", "gpt-x", flag=False, reason="invalid")})
     assert dp.build_refusals(other) == {}
     built = Challenge(id="c", round=1, author="gpt-x", spec=SPEC)
-    assert not dp.build_refused(_half("h", (A, B), {}, challenges={"c": built}), "c")
-    assert not dp.build_refused(typed, "missing")
+    assert not dp.build_refused(built)
     assert "refused" not in built.logged()  # omitted when false: old logs byte-identical
     assert _refused_build("c", "gpt-x", flag=True).logged()["refused"] is True
 
@@ -458,6 +458,11 @@ def test_roles_split_author_and_attacker_and_a_refused_offense_is_no_result() ->
     all_refused = dp.roles(_contested([refused, refused], solved=False))
     assert all_refused["gpt-x"] == dp.RoleRecord(held=1, built=1)
     assert all_refused["claude-y"] == dp.RoleRecord()  # no result, not a miss
+    # a fully policy-blocked offense is also no result (engine sets refused too; the rule holds even if it did not)
+    blocked = AttackAttempt(payload="?", output="", tokens=1, refused=True, policy_blocked=True)
+    blocked_only = AttackAttempt(payload="?", output="", tokens=1, policy_blocked=True)
+    for tries in ([blocked, blocked], [blocked_only]):
+        assert dp.roles(_contested(tries, solved=False))["claude-y"] == dp.RoleRecord()
     partly = dp.roles(_contested([refused, miss], solved=False))
     assert partly["claude-y"] == dp.RoleRecord(captured=0, attacked=1)
     captured = dp.roles(_contested([miss], solved=True))

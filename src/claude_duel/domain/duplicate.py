@@ -22,7 +22,16 @@ from claude_duel.domain import match_stats as ms
 from claude_duel.domain.driver import fold_created
 from claude_duel.domain.errors import EventLogCorruptError
 from claude_duel.domain.events import check_version, typed
-from claude_duel.domain.models import REFUSED, AgentSpec, AttackAttempt, Event, MatchState, Rules, SandboxLimits
+from claude_duel.domain.models import (
+    REFUSED,
+    AgentSpec,
+    AttackAttempt,
+    Challenge,
+    Event,
+    MatchState,
+    Rules,
+    SandboxLimits,
+)
 
 DUPLICATE_CREATED, BOARD_SCORED, DUPLICATE_CAPPED = "duplicate_created", "board_scored", "duplicate_capped"
 DUPLICATE_SCHEMA_VERSION = 1  # Event.v of duplicate events, versioned apart from match events (#139)
@@ -242,19 +251,18 @@ def refusals(state: MatchState) -> Counter[str]:
     return +_per_agent(state, attack_refused)
 
 
-def build_refused(state: MatchState, challenge_id: str) -> bool:
+def build_refused(ch: Challenge) -> bool:
     """A build forfeited on a model refusal. Reads the engine-set ``Challenge.refused`` flag (ADR 0016).
 
     Logs from before #352 have no ``Challenge.refused``; there the forfeit reason is the engine's own ``REFUSED``
     sentinel (never model text), so those logs count the same builds.
     """
-    ch = state.challenges.get(challenge_id)
-    return ch is not None and ch.spec is None and (ch.refused or ch.forfeit_reason == REFUSED)
+    return ch.spec is None and (ch.refused or ch.forfeit_reason == REFUSED)
 
 
 def build_refusals(state: MatchState) -> Counter[str]:
     """Per author: builds forfeited on a model refusal in one half."""
-    return +Counter(ch.author for cid, ch in state.challenges.items() if build_refused(state, cid))
+    return +Counter(ch.author for ch in state.challenges.values() if build_refused(ch))
 
 
 @dataclass(frozen=True)
@@ -294,7 +302,7 @@ def roles(state: MatchState) -> dict[str, RoleRecord]:
         if atk is None:
             continue
         tries = state.attempts.get(f"{ch.id}:{atk.attacker}", [])
-        if not solved and tries and all(t.refused for t in tries):
+        if not solved and tries and all(t.refused or t.policy_blocked for t in tries):
             continue  # refused offense: no result for the attacker
         out[atk.attacker] += RoleRecord(captured=int(solved), attacked=1)
     return out
@@ -340,7 +348,8 @@ def _sum_roles(rows: Iterable[dict[str, RoleRecord]]) -> dict[str, RoleRecord]:
     return out
 
 
-REFUSAL_DOMINATED = 0.10  # share of boards with any refusal (attack or build) or policy block: refusal-dominated above
+# Share of boards with any refusal (attack or build) or policy block: above this share the match is refusal-dominated.
+REFUSAL_DOMINATED = 0.10
 
 
 @dataclass(frozen=True)
