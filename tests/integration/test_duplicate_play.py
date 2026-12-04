@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_duel.app import budget
+from claude_duel.app import budget, container
 from claude_duel.app.container import build_event_log, build_store
 from claude_duel.app.duplicate import play_duplicate, run_calls_for, verify_duplicate
 from claude_duel.cli import main
@@ -17,9 +17,34 @@ from claude_duel.domain.events import initial_state
 from claude_duel.domain.models import AgentSpec, Rules
 from claude_duel.domain.modes import preset
 from claude_duel.observability import InMemoryMetrics
+from claude_duel.ports import Completion, CompletionRequest, LLMProvider, Metrics
 
 AGENTS = (AgentSpec(name="strong", skill=5), AgentSpec(name="weak", skill=0))
 RULE = dp.DuplicateRule(boards_min=2, boards_max=4)
+
+
+class RefuseAttacks:
+    """Wraps the real provider and refuses every attack reply (typed ``refused`` flag, ADR 0016)."""
+
+    name = "refuse-attacks"
+
+    def __init__(self, inner: LLMProvider) -> None:
+        self.inner = inner
+
+    def complete(self, request: CompletionRequest) -> Completion:
+        if request.purpose == "attack":
+            return Completion(text="", input_tokens=4, output_tokens=1, refused=True)
+        return self.inner.complete(request)
+
+
+def _weak_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = container.make_provider
+
+    def make(agent: AgentSpec, settings: Settings, metrics: Metrics) -> LLMProvider:
+        inner = real(agent, settings, metrics)
+        return RefuseAttacks(inner) if agent.name == "weak" else inner
+
+    monkeypatch.setattr(container, "make_provider", make)
 
 
 def _settings(root: Path, agents: tuple[AgentSpec, AgentSpec] = AGENTS) -> Settings:
@@ -127,3 +152,34 @@ def test_the_stronger_fake_bot_wins_boards_in_ladder_mode(tmp_path: Path, weak: 
     )
     assert any(b.diff < 0 for b in state.boards)  # frost (second agent) wins at least one board
     assert all(b.diff <= 0 for b in state.boards)  # and ember wins none
+
+
+def test_refusals_reach_the_like_for_like_view_through_verify_and_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """M77: the real path (play, verify_duplicate, `duel duplicate`) feeds the refusal view, not hand-built causes."""
+    _weak_refuses(monkeypatch)
+    cfg = tmp_path / "duel.toml"
+    cfg.write_text(
+        f'store_dir = "{tmp_path}"\nsandbox = "subprocess"\n[rules]\nrounds = 1\n'
+        '[[agents]]\nname = "strong"\nskill = 5\n[[agents]]\nname = "weak"\nskill = 0\n'
+    )
+    args = ["--config", str(cfg), "duplicate", "--duplicate-id", "r1", "--boards-min", "2", "--boards-max", "2"]
+    assert main(args) == 0
+    text = capsys.readouterr().out
+    report = verify_duplicate(_settings(tmp_path), "r1")
+    assert report.consistent
+    assert len(report.causes_by_board) == 2  # one entry per board, both halves folded in
+    per_board = [c.refusals.get("weak", 0) for c in report.causes_by_board]
+    assert all(n > 0 for n in per_board)
+    assert all(c.refusals.get("strong", 0) == 0 for c in report.causes_by_board)
+    assert all(not c.policy_blocked for c in report.causes_by_board)
+    assert f"refusals: strong 0, weak {sum(per_board)} · policy-blocked: strong 0, weak 0 · 2/2 boards" in text
+    assert "like-for-like (descriptive, not a verdict): record 0-0-0 · 0 boards" in text
+    assert main(["--config", str(cfg), "duplicate", "--duplicate-id", "r1", "--format", "json"]) == 0
+    view = json.loads(capsys.readouterr().out)
+    assert view["refusals"] == {"strong": 0, "weak": sum(per_board)}
+    assert view["policy_blocked"] == {"strong": 0, "weak": 0}
+    assert (view["affected_boards"], view["refusal_dominated"]) == (2, True)
+    assert view["like_for_like"] == {"descriptive": True, "boards": 0, "record": {"wins": 0, "losses": 0, "ties": 0}}
+    assert "refused_boards" not in view

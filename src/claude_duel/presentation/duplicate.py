@@ -27,7 +27,7 @@ def duplicate_view(
         "duplicate_id": state.duplicate_id,
         "sides": [first, second],
         "boards": [b.model_dump() for b in state.boards],
-        "record": {"wins": r.wins, "losses": r.losses, "ties": r.ties},
+        "record": _record_dict(r),
         "margin": sum(state.diffs()),
         "stop": state.rule.stop,
         "margin_p": round(state.margin_p(), 4),
@@ -50,13 +50,13 @@ def duplicate_view(
             like: dict[str, object] = {
                 "descriptive": True,
                 "boards": split.clean_boards,
-                "record": {"wins": split.clean.wins, "losses": split.clean.losses, "ties": split.clean.ties},
+                "record": _record_dict(split.clean),
             }
             if split.clean_margin is not None:
                 like["margin"] = split.clean_margin
             out["refusals"] = split.refusals
             out["policy_blocked"] = split.policy_blocked
-            out["refused_boards"] = split.refused_boards
+            out["affected_boards"] = split.affected_boards
             out["refusal_dominated"] = split.refusal_dominated
             out["like_for_like"] = like
             out["build_refusals_counted"] = False
@@ -81,7 +81,7 @@ def duplicate_lines(
         lines.append(f"board {b.board_no}: {b.diff:+d} · raw {b.raw:+d} · ${b.usd:.4f}")
     r, (lo, hi) = state.record(), state.ci()
     lines.append(
-        f"record {r.wins}-{r.losses}-{r.ties} · margin {sum(state.diffs()):+d} (p={state.margin_p():.4f})"
+        f"record {_record(r)} · margin {sum(state.diffs()):+d} (p={state.margin_p():.4f})"
         f" · sign p={state.p_value():.4f}"
         f" · 95% CI [{lo:.2f}, {hi:.2f}] · SPRT {state.sprt()}"
         f" · ${state.spent_usd():.4f}/${state.rule.match_max_usd}"
@@ -107,6 +107,10 @@ def _record(row: Record) -> str:
     return f"{row.wins}-{row.losses}-{row.ties}"
 
 
+def _record_dict(row: Record) -> dict[str, int]:
+    return {"wins": row.wins, "losses": row.losses, "ties": row.ties}
+
+
 def _counts(row: dict[str, int]) -> str:
     return ", ".join(f"{name} {n}" for name, n in row.items())
 
@@ -119,7 +123,7 @@ def _refusal_lines(split: RefusalSplit) -> list[str]:
     like += f" · {split.clean_boards} boards"
     return [
         f"refusals: {_counts(split.refusals)} · policy-blocked: {_counts(split.policy_blocked)}"
-        f" · {split.refused_boards}/{split.boards} boards{flag}",
+        f" · {split.affected_boards}/{split.boards} boards{flag}",
         like,
         "build refusals are not counted yet (#352)",
     ]
