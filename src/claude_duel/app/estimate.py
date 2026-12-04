@@ -66,8 +66,8 @@ def agent_usd(rules: Rules, model: str, *, worst: bool = True) -> float:
     reply at its full output cap (``Rules.output_cap`` per purpose), attacks bounded by the ledger stakes; else a
     typical match (no retries, ``OUT_TOKENS`` per reply). No API calls."""
     row = DEFAULT_PRICES[model]
-    _, pout = list_rates(row)
-    pin = worst_input_rate(row) if worst else list_rates(row)[0]
+    pin_list, pout = list_rates(row)
+    pin = worst_input_rate(row) if worst else pin_list
     challenges = rules.rounds * rules.challenges_per_round
 
     ratio = rules.ratio_for(vendor_of(model))

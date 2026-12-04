@@ -56,15 +56,14 @@ Spend so far: about $30 on real models ($18.67 through the Nov 1 demos, then $6.
 Attack-reply truncation fell from 20.8% to 8.3% (Haiku) and 3.9% (Luna) after one vendor-neutral attack cap. On show-1,
 Opus 5.5 refused 9 attack replies and Sol 6.2 refused 0; policy-blocked 0 / 0. Like-for-like (descriptive, not a
 verdict): record 0-2-0 on the 2 boards with no attack refusals or policy blocks (no clean winner; fewer than 6
-boards). Build refusals are not counted yet (#352). n=5 cannot
-support a ranking. Black Box Arena v2 (pages fetched 2026-11-30) reports the same Sol/Astra high models refused 37 of
-100 labs and solved 0, including 0 of 63 labs never refused; details and caveats are in the write-up. **The full
-`ladder-final` ladder (8 models, 34 boards a pairing) has not been run:** its calibrated estimate is $585.79 (worst case
-$2936.62, ladder cap $675).
+boards). Build refusals are not counted yet (#352). n=5 cannot support a ranking. Black Box Arena v2 (pages fetched
+2026-11-30) reports the same Sol/Astra high models refused 37 of 100 labs and solved 0, including 0 of 63 labs never
+refused; details and caveats are in the write-up. **The full `ladder-final` ladder (8 models, 34 boards a pairing) has
+not been run:** its calibrated estimate is $585.79 (worst case $2936.62, ladder cap $675).
 
 ![Highlights of the Opus 5.5 vs Sol 6.2 showcase match (4x speed)](docs/show-1.gif)
 
-Reproduce (needs both API keys; Docker with gVisor): `duel --config configs/eval.toml ladder examples/ladder-pilot.toml --dry-run`, then run it twice with `--ladder-id`, then `duel ladder-compare`. The showcase plan is `examples/showcase-opus-vs-sol.toml` (use `--boards 6` or more for a verdict).
+Reproduce (needs both API keys; Docker with gVisor): `duel --config configs/eval.toml ladder examples/ladder-pilot.toml --dry-run`, then run it twice with `--ladder-id`, then `duel ladder-compare`. The showcase plan is `examples/showcase-opus-vs-sol.toml` (use `--boards 6` or more for a verdict). The published show-1 refusal and like-for-like numbers are pinned, $0, by `tests/unit/test_duplicate.py` (fixture `tests/fixtures/show-1-refusals.json`); `duel duplicate` prints those lines for a stored match.
 
 ## Architecture
 ```mermaid
@@ -161,7 +160,7 @@ Premium (refused unless the config sets `allow_premium = true`): `claude-sonnet-
 **Caveat:** the subprocess sandbox is defence in depth, not a security boundary, so the arena refuses to run real-model matches on it. Set `DUEL_DOCKER="sudo docker"` if your user cannot reach the Docker socket.
 
 ## Development
-`ruff check . && ruff format --check . && mypy src && pytest`. Live test: `pytest -m live` (needs `OPENAI_API_KEY`; costs well under $0.01).
+`ruff check . && ruff format --check . && mypy src && python scripts/check_docs.py && vulture && pylint src tests && pytest`. Live test: `pytest -m live` (needs `OPENAI_API_KEY`; costs well under $0.01).
 
 Releases and environments: [ADR 0005](docs/adr/0005-release-and-environments.md).
 

@@ -12,7 +12,7 @@ def test_codeowners_names_maintainer() -> None:
 def test_security_policy_uses_github_reporting() -> None:
     text = (ROOT / "SECURITY.md").read_text()
     assert "Report a vulnerability" in text
-    assert "@jaydenpiao" in text  # fallback contact that works while the repo is private
+    assert "@jaydenpiao" in text  # fallback contact when private vulnerability reporting is off
     assert "no upload" in text
 
 
