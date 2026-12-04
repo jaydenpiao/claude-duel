@@ -251,18 +251,18 @@ def policy_blocked_tries(state: MatchState) -> Counter[str]:
 class BoardCauses:
     """Model refusals and vendor policy blocks on one board, per agent (typed flags only)."""
 
-    refused: dict[str, int] = dataclass_field(default_factory=dict)
+    refusals: dict[str, int] = dataclass_field(default_factory=dict)
     policy_blocked: dict[str, int] = dataclass_field(default_factory=dict)
 
     def dirty(self) -> bool:
-        return bool(sum(self.refused.values()) + sum(self.policy_blocked.values()))
+        return bool(sum(self.refusals.values()) + sum(self.policy_blocked.values()))
 
 
 def board_causes(halves: tuple[MatchState, MatchState]) -> BoardCauses:
     """Model refusals and policy blocks over both halves of a board."""
     refused = sum((refusals(h) for h in halves), Counter[str]())
     blocked = sum((policy_blocked_tries(h) for h in halves), Counter[str]())
-    return BoardCauses(refused=dict(refused), policy_blocked=dict(blocked))
+    return BoardCauses(refusals=dict(refused), policy_blocked=dict(blocked))
 
 
 REFUSAL_DOMINATED = 0.10  # share of boards with any refusal or policy block; above this the match is refusal-dominated
@@ -274,7 +274,7 @@ class RefusalSplit:
 
     refusals: dict[str, int]
     policy_blocked: dict[str, int]
-    refused_boards: int
+    affected_boards: int  # boards with a model refusal or a policy block
     boards: int
     refusal_dominated: bool
     clean: ms.Record
@@ -283,7 +283,7 @@ class RefusalSplit:
     min_boards: int  # min_boards_for(state.rule.margin_alpha); 6 at the default 0.035
 
     def any_causes(self) -> bool:
-        return bool(self.refused_boards)
+        return bool(self.affected_boards)
 
 
 def refusal_view(state: DuplicateState, per_board: Sequence[BoardCauses]) -> RefusalSplit:
@@ -302,7 +302,7 @@ def refusal_view(state: DuplicateState, per_board: Sequence[BoardCauses]) -> Ref
     clean: list[int] = []
     hit = 0
     for board, causes in zip(state.boards, per_board, strict=True):
-        refused += Counter({name: n for name, n in causes.refused.items() if n})
+        refused += Counter({name: n for name, n in causes.refusals.items() if n})
         blocked += Counter({name: n for name, n in causes.policy_blocked.items() if n})
         if causes.dirty():
             hit += 1
@@ -313,7 +313,7 @@ def refusal_view(state: DuplicateState, per_board: Sequence[BoardCauses]) -> Ref
     return RefusalSplit(
         refusals={name: refused[name] for name in names},
         policy_blocked={name: blocked[name] for name in names},
-        refused_boards=hit,
+        affected_boards=hit,
         boards=n,
         refusal_dominated=n > 0 and hit / n > REFUSAL_DOMINATED,
         clean=ms.record(clean),
