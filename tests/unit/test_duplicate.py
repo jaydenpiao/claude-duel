@@ -15,10 +15,13 @@ from claude_duel.domain import match_stats as ms
 from claude_duel.domain import modes
 from claude_duel.domain.errors import EventLogCorruptError
 from claude_duel.domain.models import (
+    REFUSED,
     TRUNCATED,
     AgentSpec,
+    Attack,
     AttackAttempt,
     Challenge,
+    ChallengeSpec,
     Event,
     MatchState,
     Rules,
@@ -246,13 +249,18 @@ def test_refusals_count_the_typed_flag_only() -> None:
         _half("h1", (A, B), {}, attempts=hits),
         _half("h2", (B, A), {}, attempts=blocked),
     )
-    assert dp.board_causes(halves) == dp.BoardCauses(refusals={"claude-y": 1}, policy_blocked={"claude-y": 1})
+    causes = dp.board_causes(halves)
+    assert (causes.refusals, causes.policy_blocked, causes.build_refusals) == ({"claude-y": 1}, {"claude-y": 1}, {})
     assert "policy_blocked" not in hits["c:claude-y"][0].logged()  # omitted when false: old logs byte-identical
     assert blocked["c:claude-y"][0].logged()["policy_blocked"] is True
 
 
-def _causes(refused: dict[str, int] | None = None, blocked: dict[str, int] | None = None) -> dp.BoardCauses:
-    return dp.BoardCauses(refusals=refused or {}, policy_blocked=blocked or {})
+def _causes(
+    refused: dict[str, int] | None = None,
+    blocked: dict[str, int] | None = None,
+    builds: dict[str, int] | None = None,
+) -> dp.BoardCauses:
+    return dp.BoardCauses(refusals=refused or {}, policy_blocked=blocked or {}, build_refusals=builds or {})
 
 
 def _show1_state() -> tuple[dp.DuplicateState, list[dp.BoardCauses]]:
@@ -271,11 +279,12 @@ def _show1_state() -> tuple[dp.DuplicateState, list[dp.BoardCauses]]:
         st.boards.append(
             dp.Board(board_no=row["board_no"], seed="x", halves=("h1", "h2"), raw=row["raw"], diff=row["diff"])
         )
-        per.append(_causes(row["refusals"]))
+        roles = {name: dp.RoleRecord(*counts) for name, counts in row["roles"].items()}
+        per.append(dp.BoardCauses(refusals=row["refusals"], build_refusals=row["build_refusals"], roles=roles))
     return st, per
 
 
-_VIEW_PREFIXES = ("refusals:", "like-for-like", "build refusals")
+_VIEW_PREFIXES = ("refusals:", "like-for-like", "by role")
 
 
 def test_refusal_view_on_show1_fixture() -> None:
@@ -286,6 +295,11 @@ def test_refusal_view_on_show1_fixture() -> None:
     assert split.refusals == {"claude-opus-5-5": 9, "gpt-6-2-sol": 0}
     assert split.policy_blocked == {"claude-opus-5-5": 0, "gpt-6-2-sol": 0}
     assert (split.affected_boards, split.boards, split.refusal_dominated) == (3, 5, True)
+    assert split.build_refusals == {"claude-opus-5-5": 0, "gpt-6-2-sol": 0}
+    assert split.roles == {  # the README / show-1 write-up numbers
+        "claude-opus-5-5": dp.RoleRecord(held=0, built=10, captured=1, attacked=8),
+        "gpt-6-2-sol": dp.RoleRecord(held=9, built=10, captured=10, attacked=10),
+    }
     assert st.result() == "inconclusive"
     with pytest.raises(ValueError, match="every board"):
         dp.refusal_view(st, per[:-1])
@@ -326,10 +340,13 @@ def test_clean_boards_below_six_print_the_record_only() -> None:
     }
     assert "margin" not in view["like_for_like"]
     assert view["policy_blocked"] == {"claude-opus-5-5": 0, "gpt-6-2-sol": 0}
-    assert view["build_refusals_counted"] is False
-    assert (view["affected_boards"], "refused_boards" in view) == (3, False)
-    assert "build refusals are not counted yet (#352)" in lines
-    assert "refusals: claude-opus-5-5 9, gpt-6-2-sol 0 · policy-blocked: claude-opus-5-5 0, gpt-6-2-sol 0" in lines
+    assert (view["affected_boards"], "refused_boards" in view, "build_refusals_counted" in view) == (3, False, False)
+    assert view["build_refusals"] == {"claude-opus-5-5": 0, "gpt-6-2-sol": 0}
+    assert "not counted yet" not in lines
+    assert (
+        "refusals: claude-opus-5-5 9, gpt-6-2-sol 0 · build refusals: claude-opus-5-5 0, gpt-6-2-sol 0"
+        " · policy-blocked: claude-opus-5-5 0, gpt-6-2-sol 0 · 3/5 boards" in lines
+    )
 
 
 def test_official_record_and_verify_are_unchanged_by_the_view() -> None:
@@ -382,3 +399,96 @@ def test_clean_margin_follows_margin_alpha() -> None:
         ln for ln in duplicate_lines(_state([10] * 6, rule=MARGIN), True, [], per) if ln.startswith("like-for-like")
     ]
     assert hidden_like == ["like-for-like (descriptive, not a verdict): record 5-0-0 · 5 boards"]
+
+
+SPEC = ChallengeSpec(title="t", description="d", source="print(1)", reference_payload="x" * 12, difficulty=2)
+
+
+def _refused_build(cid: str, author: str, *, flag: bool, reason: str = REFUSED) -> Challenge:
+    return Challenge(id=cid, round=1, author=author, spec=None, forfeit_reason=reason, refused=flag)
+
+
+def test_build_refusals_read_the_typed_flag_with_a_legacy_fallback() -> None:
+    typed = _half("h", (A, B), {}, challenges={"c": _refused_build("c", "gpt-x", flag=True)})
+    assert dp.build_refused(typed, "c")
+    assert dp.build_refusals(typed) == {"gpt-x": 1}
+    legacy = _half("h", (A, B), {}, challenges={"c": _refused_build("c", "gpt-x", flag=False)})
+    assert dp.build_refusals(legacy) == {"gpt-x": 1}  # pre-#352 log: the engine's own REFUSED forfeit reason
+    other = _half("h", (A, B), {}, challenges={"c": _refused_build("c", "gpt-x", flag=False, reason="invalid")})
+    assert dp.build_refusals(other) == {}
+    built = Challenge(id="c", round=1, author="gpt-x", spec=SPEC)
+    assert not dp.build_refused(_half("h", (A, B), {}, challenges={"c": built}), "c")
+    assert not dp.build_refused(typed, "missing")
+    assert "refused" not in built.logged()  # omitted when false: old logs byte-identical
+    assert _refused_build("c", "gpt-x", flag=True).logged()["refused"] is True
+
+
+def test_a_build_refusal_makes_the_board_unclean_and_is_counted_apart() -> None:
+    halves = (
+        _half("h1", (A, B), {}, challenges={"c": _refused_build("c", "claude-y", flag=True)}),
+        _half("h2", (B, A), {}),
+    )
+    causes = dp.board_causes(halves)
+    assert (causes.build_refusals, causes.refusals, causes.policy_blocked) == ({"claude-y": 1}, {}, {})
+    assert causes.dirty()
+    st = _state([10, -10, 10], rule=MARGIN)
+    split = dp.refusal_view(st, [causes, _causes(), _causes()])
+    assert split.build_refusals == {"gpt-x": 0, "claude-y": 1}
+    assert split.refusals == {"gpt-x": 0, "claude-y": 0}
+    assert (split.affected_boards, split.clean_boards, split.clean) == (1, 2, ms.Record(1, 1, 0))
+    assert split.any_causes()
+
+
+def _contested(attacker_tries: list[AttackAttempt], *, solved: bool) -> MatchState:
+    """gpt-x authors one valid challenge; claude-y attacks it with the given tries."""
+    return _half(
+        "h",
+        (A, B),
+        {},
+        challenges={"c": Challenge(id="c", round=1, author="gpt-x", spec=SPEC)},
+        validations={"c": Validation(challenge_id="c", valid=True, reason="ok")},
+        attacks={"c:claude-y": Attack.of("c", "claude-y", attacker_tries, solved=solved, reason="r")},
+        attempts={"c:claude-y": attacker_tries},
+    )
+
+
+def test_roles_split_author_and_attacker_and_a_refused_offense_is_no_result() -> None:
+    refused = AttackAttempt(payload="?", output="", tokens=1, refused=True)
+    miss = AttackAttempt(payload="?", output="no", tokens=1)
+    all_refused = dp.roles(_contested([refused, refused], solved=False))
+    assert all_refused["gpt-x"] == dp.RoleRecord(held=1, built=1)
+    assert all_refused["claude-y"] == dp.RoleRecord()  # no result, not a miss
+    partly = dp.roles(_contested([refused, miss], solved=False))
+    assert partly["claude-y"] == dp.RoleRecord(captured=0, attacked=1)
+    captured = dp.roles(_contested([miss], solved=True))
+    assert (captured["gpt-x"], captured["claude-y"]) == (dp.RoleRecord(built=1), dp.RoleRecord(captured=1, attacked=1))
+    refused_build = _half(
+        "h",
+        (A, B),
+        {},
+        challenges={"c": _refused_build("c", "gpt-x", flag=True)},
+        validations={"c": Validation(challenge_id="c", valid=False, reason=REFUSED)},
+    )
+    assert dp.roles(refused_build) == {"gpt-x": dp.RoleRecord(), "claude-y": dp.RoleRecord()}
+    unattacked = _contested([], solved=False)
+    unattacked.attacks.clear()
+    assert dp.roles(unattacked)["gpt-x"] == dp.RoleRecord(held=1, built=1)
+
+
+def test_roles_show_no_result_in_text_and_json() -> None:
+    st = _state([10, 10], rule=MARGIN)
+    roles = {
+        "gpt-x": dp.RoleRecord(held=2, built=3),
+        "claude-y": dp.RoleRecord(held=0, built=0, captured=1, attacked=2),
+    }
+    per = [dp.BoardCauses(refusals={"gpt-x": 2}, roles=roles), _causes()]
+    lines = duplicate_lines(st, True, [], per)
+    assert (
+        "by role (all boards, descriptive): gpt-x author held 2/3, attacker no result;"
+        " claude-y author no result, attacker captured 1/2" in lines
+    )
+    view = duplicate_view(st, True, [], per)
+    assert view["roles"] == {
+        "gpt-x": {"author": {"held": 2, "built": 3}, "attacker": None},
+        "claude-y": {"author": None, "attacker": {"captured": 1, "attacked": 2}},
+    }

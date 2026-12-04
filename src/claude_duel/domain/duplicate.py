@@ -22,7 +22,7 @@ from claude_duel.domain import match_stats as ms
 from claude_duel.domain.driver import fold_created
 from claude_duel.domain.errors import EventLogCorruptError
 from claude_duel.domain.events import check_version, typed
-from claude_duel.domain.models import AgentSpec, AttackAttempt, Event, MatchState, Rules, SandboxLimits
+from claude_duel.domain.models import REFUSED, AgentSpec, AttackAttempt, Event, MatchState, Rules, SandboxLimits
 
 DUPLICATE_CREATED, BOARD_SCORED, DUPLICATE_CAPPED = "duplicate_created", "board_scored", "duplicate_capped"
 DUPLICATE_SCHEMA_VERSION = 1  # Event.v of duplicate events, versioned apart from match events (#139)
@@ -238,8 +238,66 @@ def attack_refused(attempt: AttackAttempt) -> bool:
 
 
 def refusals(state: MatchState) -> Counter[str]:
-    """Per agent: model-refused attack tries in one half (typed flags only). Build refusals have no folded list yet."""
+    """Per agent: model-refused attack tries in one half (typed flags only)."""
     return +_per_agent(state, attack_refused)
+
+
+def build_refused(state: MatchState, challenge_id: str) -> bool:
+    """A build forfeited on a model refusal. Reads the engine-set ``Challenge.refused`` flag (ADR 0016).
+
+    Logs from before #352 have no ``Challenge.refused``; there the forfeit reason is the engine's own ``REFUSED``
+    sentinel (never model text), so those logs count the same builds.
+    """
+    ch = state.challenges.get(challenge_id)
+    return ch is not None and ch.spec is None and (ch.refused or ch.forfeit_reason == REFUSED)
+
+
+def build_refusals(state: MatchState) -> Counter[str]:
+    """Per author: builds forfeited on a model refusal in one half."""
+    return +Counter(ch.author for cid, ch in state.challenges.items() if build_refused(state, cid))
+
+
+@dataclass(frozen=True)
+class RoleRecord:
+    """One agent's descriptive record per role. A role with nothing to count is "no result", never 0.
+
+    Author: own valid challenges (refused builds are not counted) and how many held. Attacker: opponent's valid
+    challenges it attacked with at least one try it did not refuse, and how many it captured. An attack where every
+    try was refused (or policy-blocked) is a refused offense: no result, not a miss.
+    """
+
+    held: int = 0
+    built: int = 0
+    captured: int = 0
+    attacked: int = 0
+
+    def __add__(self, other: RoleRecord) -> RoleRecord:
+        return RoleRecord(
+            self.held + other.held,
+            self.built + other.built,
+            self.captured + other.captured,
+            self.attacked + other.attacked,
+        )
+
+
+def roles(state: MatchState) -> dict[str, RoleRecord]:
+    """Per agent: the author and attacker record of one half (validations and typed refusal flags only)."""
+    out = {a.name: RoleRecord() for a in state.agents}
+    by_challenge = {a.challenge_id: a for a in state.attacks.values()}
+    for ch in state.challenges.values():
+        v = state.validations.get(ch.id)
+        if v is None or not v.valid:
+            continue
+        atk = by_challenge.get(ch.id)
+        solved = atk is not None and atk.solved
+        out[ch.author] += RoleRecord(held=int(not solved), built=1)
+        if atk is None:
+            continue
+        tries = state.attempts.get(f"{ch.id}:{atk.attacker}", [])
+        if not solved and tries and all(t.refused for t in tries):
+            continue  # refused offense: no result for the attacker
+        out[atk.attacker] += RoleRecord(captured=int(solved), attacked=1)
+    return out
 
 
 def policy_blocked_tries(state: MatchState) -> Counter[str]:
@@ -249,23 +307,40 @@ def policy_blocked_tries(state: MatchState) -> Counter[str]:
 
 @dataclass(frozen=True)
 class BoardCauses:
-    """Model refusals and vendor policy blocks on one board, per agent (typed flags only)."""
+    """Model refusals (attack tries and builds), vendor policy blocks and role records on one board, per agent."""
 
     refusals: dict[str, int] = dataclass_field(default_factory=dict)
     policy_blocked: dict[str, int] = dataclass_field(default_factory=dict)
+    build_refusals: dict[str, int] = dataclass_field(default_factory=dict)
+    roles: dict[str, RoleRecord] = dataclass_field(default_factory=dict)  # descriptive; never makes a board unclean
 
     def dirty(self) -> bool:
-        return bool(sum(self.refusals.values()) + sum(self.policy_blocked.values()))
+        counts = (self.refusals, self.policy_blocked, self.build_refusals)
+        return bool(sum(sum(c.values()) for c in counts))
 
 
 def board_causes(halves: tuple[MatchState, MatchState]) -> BoardCauses:
-    """Model refusals and policy blocks over both halves of a board."""
+    """Model refusals, policy blocks, build refusals and role records over both halves of a board."""
     refused = sum((refusals(h) for h in halves), Counter[str]())
     blocked = sum((policy_blocked_tries(h) for h in halves), Counter[str]())
-    return BoardCauses(refusals=dict(refused), policy_blocked=dict(blocked))
+    builds = sum((build_refusals(h) for h in halves), Counter[str]())
+    return BoardCauses(
+        refusals=dict(refused),
+        policy_blocked=dict(blocked),
+        build_refusals=dict(builds),
+        roles=_sum_roles(roles(h) for h in halves),
+    )
 
 
-REFUSAL_DOMINATED = 0.10  # share of boards with any refusal or policy block; above this the match is refusal-dominated
+def _sum_roles(rows: Iterable[dict[str, RoleRecord]]) -> dict[str, RoleRecord]:
+    out: dict[str, RoleRecord] = {}
+    for row in rows:
+        for name, rec in row.items():
+            out[name] = out.get(name, RoleRecord()) + rec
+    return out
+
+
+REFUSAL_DOMINATED = 0.10  # share of boards with any refusal (attack or build) or policy block: refusal-dominated above
 
 
 @dataclass(frozen=True)
@@ -274,7 +349,9 @@ class RefusalSplit:
 
     refusals: dict[str, int]
     policy_blocked: dict[str, int]
-    affected_boards: int  # boards with a model refusal or a policy block
+    build_refusals: dict[str, int]
+    roles: dict[str, RoleRecord]  # over all boards, not only clean ones
+    affected_boards: int  # boards with a model refusal (attack or build) or a policy block
     boards: int
     refusal_dominated: bool
     clean: ms.Record
@@ -287,32 +364,37 @@ class RefusalSplit:
 
 
 def refusal_view(state: DuplicateState, per_board: Sequence[BoardCauses]) -> RefusalSplit:
-    """Score the match on all boards and again on boards with no refusal or policy block from either side.
+    """Score the match on all boards and again on boards with no refusal (attack or build) or policy block.
 
     ``per_board`` is one ``BoardCauses`` per board, usually ``board_causes`` of the two halves. The official
     result is unchanged; the clean cut is descriptive, not a verdict (boards are dropped based on what the
     models did). A match is refusal-dominated when more than ``REFUSAL_DOMINATED`` of its boards have a
-    model refusal or a policy block.
+    model refusal or a policy block. ``roles`` sums each agent's author and attacker record over all boards.
     """
     if len(per_board) != len(state.boards):
         raise ValueError("refusals must be given for every board")
     names = [a.name for a in state.agents]
     refused: Counter[str] = Counter()
     blocked: Counter[str] = Counter()
+    builds: Counter[str] = Counter()
     clean: list[int] = []
     hit = 0
     for board, causes in zip(state.boards, per_board, strict=True):
-        refused += Counter({name: n for name, n in causes.refusals.items() if n})
-        blocked += Counter({name: n for name, n in causes.policy_blocked.items() if n})
+        refused.update(causes.refusals)
+        blocked.update(causes.policy_blocked)
+        builds.update(causes.build_refusals)
         if causes.dirty():
             hit += 1
         else:
             clean.append(board.diff)
     n = len(state.boards)
     need = ms.min_boards_for(state.rule.margin_alpha)
+    all_roles = _sum_roles(c.roles for c in per_board)
     return RefusalSplit(
         refusals={name: refused[name] for name in names},
         policy_blocked={name: blocked[name] for name in names},
+        build_refusals={name: builds[name] for name in names},
+        roles={name: all_roles.get(name, RoleRecord()) for name in names},
         affected_boards=hit,
         boards=n,
         refusal_dominated=n > 0 and hit / n > REFUSAL_DOMINATED,

@@ -9,6 +9,7 @@ from claude_duel.domain.duplicate import (
     BoardCauses,
     DuplicateState,
     RefusalSplit,
+    RoleRecord,
     refusal_view,
 )
 from claude_duel.domain.match_stats import Record
@@ -55,11 +56,12 @@ def duplicate_view(
             if split.clean_margin is not None:
                 like["margin"] = split.clean_margin
             out["refusals"] = split.refusals
+            out["build_refusals"] = split.build_refusals
             out["policy_blocked"] = split.policy_blocked
             out["affected_boards"] = split.affected_boards
             out["refusal_dominated"] = split.refusal_dominated
             out["like_for_like"] = like
-            out["build_refusals_counted"] = False
+            out["roles"] = {name: _role_dict(rec) for name, rec in split.roles.items()}
     return out
 
 
@@ -111,6 +113,19 @@ def _record_dict(row: Record) -> dict[str, int]:
     return {"wins": row.wins, "losses": row.losses, "ties": row.ties}
 
 
+def _role_dict(rec: RoleRecord) -> dict[str, dict[str, int] | None]:
+    """JSON per role; ``None`` is "no result" (nothing to count, e.g. every build or attack refused), never 0."""
+    author = {"held": rec.held, "built": rec.built} if rec.built else None
+    attacker = {"captured": rec.captured, "attacked": rec.attacked} if rec.attacked else None
+    return {"author": author, "attacker": attacker}
+
+
+def _role_text(name: str, rec: RoleRecord) -> str:
+    author = f"held {rec.held}/{rec.built}" if rec.built else "no result"
+    attacker = f"captured {rec.captured}/{rec.attacked}" if rec.attacked else "no result"
+    return f"{name} author {author}, attacker {attacker}"
+
+
 def _counts(row: dict[str, int]) -> str:
     return ", ".join(f"{name} {n}" for name, n in row.items())
 
@@ -122,8 +137,8 @@ def _refusal_lines(split: RefusalSplit) -> list[str]:
         like += f" · margin {split.clean_margin:+d}"
     like += f" · {split.clean_boards} boards"
     return [
-        f"refusals: {_counts(split.refusals)} · policy-blocked: {_counts(split.policy_blocked)}"
-        f" · {split.affected_boards}/{split.boards} boards{flag}",
+        f"refusals: {_counts(split.refusals)} · build refusals: {_counts(split.build_refusals)}"
+        f" · policy-blocked: {_counts(split.policy_blocked)} · {split.affected_boards}/{split.boards} boards{flag}",
         like,
-        "build refusals are not counted yet (#352)",
+        "by role (all boards, descriptive): " + "; ".join(_role_text(n, r) for n, r in split.roles.items()),
     ]

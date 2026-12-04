@@ -30,6 +30,7 @@ from claude_duel.domain.models import (
     CAPTURED,
     DEFAULT_MIN_TRY_UNITS,
     LONG_TIMEOUT,
+    REFUSED,
     TIMEOUTS_TO_VOID,
     TRUNCATED,
     Attack,
@@ -74,7 +75,6 @@ from claude_duel.ports import (
 
 _LOG = logging.getLogger(__name__)
 MALFORMED = "<malformed>"
-REFUSED = "refused: the model declined to answer"  # engine-authored display / build forfeit reason (ADR 0016)
 GATE = "gate"  # provider key of the difficulty-gate probe (see Rules.difficulty_gate)
 VALIDATION_TIME_FACTOR = 6  # empty and junk probes share this many wall_seconds
 # Sandbox stdout is rewritten if it would equal one of these, so control flow never keys off run output.
@@ -192,7 +192,7 @@ class MatchEngine:
             self._sync(state)
             for ch in pool:
                 if ch.id not in state.challenges:
-                    self._checkpoint(state, ev.CHALLENGE_BUILT, challenge=ch.model_dump(mode="json"))
+                    self._checkpoint(state, ev.CHALLENGE_BUILT, challenge=ch.logged())
                     ok = Validation(challenge_id=ch.id, valid=True, reason="pool import")
                     self._checkpoint(state, ev.CHALLENGE_VALIDATED, validation=ok.model_dump(mode="json"))
                 key = f"{ch.id}:{attacker}"
@@ -402,8 +402,9 @@ class MatchEngine:
                     forfeit_reason=reason,
                     flag_epoch=epoch,
                     probe_solved=probed,
+                    refused=reason == REFUSED,  # only the refusal branch of _author returns this engine sentinel
                 )
-                self._checkpoint(state, ev.CHALLENGE_BUILT, challenge=ch.model_dump(mode="json"))
+                self._checkpoint(state, ev.CHALLENGE_BUILT, challenge=ch.logged())
 
     def _author(
         self, state: MatchState, cid: str, agent: str, index: int
