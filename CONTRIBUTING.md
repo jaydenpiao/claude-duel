@@ -7,7 +7,7 @@ uv venv && . .venv/bin/activate && uv pip install -e '.[dev]'
 
 ## Checks (all must pass)
 ```bash
-ruff check . && ruff format --check . && mypy src && vulture && pylint src tests && pytest
+ruff check . && ruff format --check . && mypy src && python scripts/check_docs.py && vulture && pylint src tests && pytest
 ```
 Coverage must stay at or above 90%. CI also fails on complexity over 10, dead code, duplicated code, commented-out code and TODOs without an issue link (see AGENTS.md). New failure handling needs a test that triggers it.
 

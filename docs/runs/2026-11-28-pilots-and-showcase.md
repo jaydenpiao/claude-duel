@@ -75,3 +75,12 @@ duel --config configs/eval.toml ladder-compare my-r1 my-r2                      
 duel --config configs/eval.toml ladder examples/showcase-opus-vs-sol.toml --boards 6 --dry-run
 ```
 Re-running an id resumes it. Keys come from the environment only and are never printed or stored.
+
+The published refusal and like-for-like numbers (Opus 9 / Sol 0, record 0-2-0 on 2 clean boards) are pinned, $0, by:
+
+```bash
+pytest tests/unit/test_duplicate.py::test_refusal_view_on_show1_fixture \
+       tests/unit/test_duplicate.py::test_clean_boards_below_six_print_the_record_only
+```
+
+Those tests read `tests/fixtures/show-1-refusals.json` (sanitized board-level counts from the show-1 logs). `duel duplicate` prints the same refusal and like-for-like lines for a stored match id; `duel ladder` does not.
