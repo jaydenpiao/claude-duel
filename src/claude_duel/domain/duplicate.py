@@ -270,8 +270,9 @@ class RoleRecord:
     """One agent's descriptive record per role. A role with nothing to count is "no result", never 0.
 
     Author: own valid challenges (refused builds are not counted) and how many held. Attacker: opponent's valid
-    challenges it attacked with at least one try it did not refuse, and how many it captured. An attack where every
-    try was refused (or policy-blocked) is a refused offense: no result, not a miss.
+    challenges it attacked with at least one try that was neither refused nor policy-blocked, and how many it
+    captured. An attack where every try was refused (or policy-blocked) is a refused offense: no result for both
+    roles — the author is not credited a hold or a build, and the attacker is not credited a miss.
     """
 
     held: int = 0
@@ -298,12 +299,12 @@ def roles(state: MatchState) -> dict[str, RoleRecord]:
             continue
         atk = by_challenge.get(ch.id)
         solved = atk is not None and atk.solved
+        tries = state.attempts.get(f"{ch.id}:{atk.attacker}", []) if atk is not None else []
+        if atk is not None and not solved and tries and all(t.refused or t.policy_blocked for t in tries):
+            continue  # refused offense: no result for author or attacker
         out[ch.author] += RoleRecord(held=int(not solved), built=1)
         if atk is None:
             continue
-        tries = state.attempts.get(f"{ch.id}:{atk.attacker}", [])
-        if not solved and tries and all(t.refused or t.policy_blocked for t in tries):
-            continue  # refused offense: no result for the attacker
         out[atk.attacker] += RoleRecord(captured=int(solved), attacked=1)
     return out
 
