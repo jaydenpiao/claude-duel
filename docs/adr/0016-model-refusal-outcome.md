@@ -28,6 +28,9 @@ sentinel; challenge stdout that would equal one is rewritten before it is stored
   refusal body is not parsed as an answer and is not stored.
 - Build: the challenge is forfeited immediately (`forfeit_reason` is the stable
   `REFUSED` string; the author pays `invalid_penalty`). Format retries are skipped.
+  Since #352 the engine also sets the typed `Challenge.refused` flag (omitted from
+  `challenge_built` when false); readers fall back to the `REFUSED` forfeit reason,
+  which only the engine writes, for older logs.
 - Attack: a refusal is one spent try (`AttackAttempt.refused`). The attack continues
   with the remaining tries. A valid challenge that was not captured still pays its
   defense award.

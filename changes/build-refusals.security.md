@@ -1,0 +1,1 @@
+- App and sandbox images: upgrade `libssl3t64`, `openssl` and `openssl-provider-legacy` to the fixed Debian build (CVE-2026-107494 / CVE-2026-124709, HIGH) so the image scan passes again.

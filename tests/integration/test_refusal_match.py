@@ -70,6 +70,10 @@ def test_refused_build_is_a_forfeit_and_replays(make_engine, new_state, store, e
     mine = next(c for c in state.challenges.values() if c.author == "alice")
     assert mine.spec is None
     assert mine.forfeit_reason == REFUSED
+    assert mine.refused  # typed flag (#352), set by the engine, never read from model text
+    built = [e.data["challenge"] for e in event_log.read(state.match_id) if e.type == ev.CHALLENGE_BUILT]
+    assert [c.get("refused") for c in built if c["author"] == "alice"] == [True]
+    assert all("refused" not in c for c in built if c["author"] != "alice")  # omitted when false
     assert not state.validations[mine.id].valid
     assert state.validations[mine.id].reason == REFUSED
     # forfeit line is the invalid penalty; alice may still score on bob's challenge

@@ -396,6 +396,7 @@ class Challenge(_Frozen):
     forfeit_reason: str | None = None
     flag_epoch: int = 0  # the repair try that built it; each try runs under its own flag (0 in older logs)
     probe_solved: bool = False  # set only by the arena's difficulty gate in gate_mode "score"; halves the defense award
+    refused: bool = False  # engine-set: the build reply was refused (ADR 0016); omitted from the log when false
 
     @model_validator(mode="before")
     @classmethod
@@ -406,6 +407,10 @@ class Challenge(_Frozen):
             data["spec"] = {k: v for k, v in spec.items() if k != "probe_solved"}
             data.setdefault("probe_solved", spec["probe_solved"])
         return data
+
+    def logged(self) -> dict[str, object]:
+        """Event payload: ``refused`` is present only when true, so older logs stay byte-identical."""
+        return _omit_false(self.model_dump(mode="json"), ("refused",))
 
 
 class Validation(_Frozen):
@@ -419,6 +424,15 @@ ATTACK_TIMEOUT = "too slow: attack timed out or was killed; check must answer ev
 TIMEOUTS_TO_VOID = 2  # refunded attack wall/signal kills before the challenge is voided (scores 0 both sides)
 LONG_TIMEOUT = "timed out: input longer than validation probed; the try is spent"
 TRUNCATED = "truncated: the reply hit max_output_tokens twice"  # the model's own outcome, scored like a refusal
+REFUSED = "refused: the model declined to answer"  # engine-authored display / build forfeit reason (ADR 0016)
+
+
+def _omit_false(data: dict[str, object], flags: tuple[str, ...]) -> dict[str, object]:
+    """Drop typed flags that are false, so event payloads from before a flag existed stay byte-identical."""
+    for flag in flags:
+        if not data.get(flag):
+            data.pop(flag, None)
+    return data
 
 
 class AttackAttempt(_Frozen):
@@ -441,11 +455,7 @@ class AttackAttempt(_Frozen):
     def logged(self) -> dict[str, object]:
         """Event payload: the typed flags (``refused``, ``policy_blocked``, ``timeout``, ``truncated``) are present
         only when true, so older logs stay byte-identical."""
-        data = self.model_dump(mode="json")
-        for flag in ("refused", "policy_blocked", "timeout", "truncated"):
-            if not data.get(flag):
-                data.pop(flag, None)
-        return data
+        return _omit_false(self.model_dump(mode="json"), ("refused", "policy_blocked", "timeout", "truncated"))
 
 
 def timeouts(history: list[AttackAttempt]) -> int:

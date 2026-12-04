@@ -18,33 +18,43 @@ from claude_duel.domain.models import AgentSpec, Rules
 from claude_duel.domain.modes import preset
 from claude_duel.observability import InMemoryMetrics
 from claude_duel.ports import Completion, CompletionRequest, LLMProvider, Metrics
+from claude_duel.presentation.duplicate import duplicate_view
 
 AGENTS = (AgentSpec(name="strong", skill=5), AgentSpec(name="weak", skill=0))
 RULE = dp.DuplicateRule(boards_min=2, boards_max=4)
 
 
-class RefuseAttacks:
-    """Wraps the real provider and refuses every attack reply (typed ``refused`` flag, ADR 0016)."""
+class Refusing:
+    """Wraps the real provider and refuses every reply for one purpose (typed ``refused`` flag, ADR 0016)."""
 
-    name = "refuse-attacks"
+    name = "refusing"
 
-    def __init__(self, inner: LLMProvider) -> None:
-        self.inner = inner
+    def __init__(self, inner: LLMProvider, purpose: str) -> None:
+        self.inner, self.purpose = inner, purpose
 
     def complete(self, request: CompletionRequest) -> Completion:
-        if request.purpose == "attack":
+        if request.purpose == self.purpose:
             return Completion(text="", input_tokens=4, output_tokens=1, refused=True)
         return self.inner.complete(request)
 
 
-def _weak_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+def _weak_refuses(monkeypatch: pytest.MonkeyPatch, purpose: str = "attack") -> None:
     real = container.make_provider
 
     def make(agent: AgentSpec, settings: Settings, metrics: Metrics) -> LLMProvider:
         inner = real(agent, settings, metrics)
-        return RefuseAttacks(inner) if agent.name == "weak" else inner
+        return Refusing(inner, purpose) if agent.name == "weak" else inner
 
     monkeypatch.setattr(container, "make_provider", make)
+
+
+def _cli_config(root: Path) -> Path:
+    cfg = root / "duel.toml"
+    cfg.write_text(
+        f'store_dir = "{root}"\nsandbox = "subprocess"\n[rules]\nrounds = 1\n'
+        '[[agents]]\nname = "strong"\nskill = 5\n[[agents]]\nname = "weak"\nskill = 0\n'
+    )
+    return cfg
 
 
 def _settings(root: Path, agents: tuple[AgentSpec, AgentSpec] = AGENTS) -> Settings:
@@ -159,11 +169,7 @@ def test_refusals_reach_the_like_for_like_view_through_verify_and_the_cli(
 ) -> None:
     """M77: the real path (play, verify_duplicate, `duel duplicate`) feeds the refusal view, not hand-built causes."""
     _weak_refuses(monkeypatch)
-    cfg = tmp_path / "duel.toml"
-    cfg.write_text(
-        f'store_dir = "{tmp_path}"\nsandbox = "subprocess"\n[rules]\nrounds = 1\n'
-        '[[agents]]\nname = "strong"\nskill = 5\n[[agents]]\nname = "weak"\nskill = 0\n'
-    )
+    cfg = _cli_config(tmp_path)
     args = ["--config", str(cfg), "duplicate", "--duplicate-id", "r1", "--boards-min", "2", "--boards-max", "2"]
     assert main(args) == 0
     text = capsys.readouterr().out
@@ -174,7 +180,11 @@ def test_refusals_reach_the_like_for_like_view_through_verify_and_the_cli(
     assert all(n > 0 for n in per_board)
     assert all(c.refusals.get("strong", 0) == 0 for c in report.causes_by_board)
     assert all(not c.policy_blocked for c in report.causes_by_board)
-    assert f"refusals: strong 0, weak {sum(per_board)} · policy-blocked: strong 0, weak 0 · 2/2 boards" in text
+    assert (
+        f"refusals: strong 0, weak {sum(per_board)} · build refusals: strong 0, weak 0"
+        " · policy-blocked: strong 0, weak 0 · 2/2 boards" in text
+    )
+    assert "weak author held 0/8, attacker no result" in text  # refused offense: no result, not 0
     assert "like-for-like (descriptive, not a verdict): record 0-0-0 · 0 boards" in text
     assert main(["--config", str(cfg), "duplicate", "--duplicate-id", "r1", "--format", "json"]) == 0
     view = json.loads(capsys.readouterr().out)
@@ -183,3 +193,21 @@ def test_refusals_reach_the_like_for_like_view_through_verify_and_the_cli(
     assert (view["affected_boards"], view["refusal_dominated"]) == (2, True)
     assert view["like_for_like"] == {"descriptive": True, "boards": 0, "record": {"wins": 0, "losses": 0, "ties": 0}}
     assert "refused_boards" not in view
+    assert view["roles"]["weak"] == {"author": {"held": 0, "built": 8}, "attacker": None}
+
+
+def test_build_refusals_reach_the_like_for_like_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#352: a refused build is a typed flag on the challenge, makes its board unclean and is no author result."""
+    _weak_refuses(monkeypatch, "build")
+    settings = _settings(tmp_path)
+    state = play_duplicate(settings, "rb", dp.DuplicateRule(boards_min=2, boards_max=2), InMemoryMetrics())
+    report = verify_duplicate(settings, "rb")
+    assert report.consistent
+    assert [c.build_refusals for c in report.causes_by_board] == [{"weak": 4}, {"weak": 4}]  # 2 builds a half
+    assert all(not c.refusals for c in report.causes_by_board)
+    view = duplicate_view(state, report.consistent, report.mismatches, report.causes_by_board)
+    assert view["build_refusals"] == {"strong": 0, "weak": 8}
+    assert (view["affected_boards"], view["like_for_like"]["boards"]) == (2, 0)
+    weak = view["roles"]["weak"]
+    assert weak["author"] is None  # every build refused: no result, not 0
+    assert weak["attacker"] is not None
