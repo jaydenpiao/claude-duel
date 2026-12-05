@@ -8,7 +8,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from claude_duel.domain import events as ev
-from claude_duel.domain.flags import scrub
+from claude_duel.domain.flags import match_flags, scrub
 from claude_duel.domain.models import (
     ATTACK_TIMEOUT,
     AgentSpec,
@@ -48,23 +48,38 @@ HOOKS = {
 }
 
 
-def snippet(source: str) -> list[str]:
+def shown(s: MatchState, text: str) -> str:
+    """``scrub`` with every flag of the match: the one redactor for model text a renderer shows (#128).
+
+    ``s`` is a fold of the log, which has no secret; ``MatchFold.use_secret`` puts it back."""
+    return scrub(text, tuple(match_flags(s)))
+
+
+def snippet(s: MatchState, source: str) -> list[str]:
     lines = [ln.rstrip() for ln in source.strip().splitlines() if ln.strip()]
-    shown = [scrub(ln)[:SNIPPET_WIDTH] for ln in lines[:SNIPPET_LINES]]
+    out = [shown(s, ln)[:SNIPPET_WIDTH] for ln in lines[:SNIPPET_LINES]]
     if len(lines) > SNIPPET_LINES:
-        shown.append(f"… (+{len(lines) - SNIPPET_LINES} lines)")
-    return shown
+        out.append(f"… (+{len(lines) - SNIPPET_LINES} lines)")
+    return out
 
 
 class MatchFold:
     """Base EventObserver: folds each event into a private copy of the match with
     ``domain.events.apply`` (the code the engine and replay use), then calls the subclass hook
     named in ``HOOKS`` (e.g. ``_built(state, event)``) when it defines one.
+
+    A ``ports.KeyedObserver``: with ``use_secret`` the fold carries the match secret, so ``shown``
+    redacts the match's own flags and their variants, not only flag-shaped text.
     """
 
     def __init__(self, match_id: str) -> None:
         self._match_id = match_id
+        self._secret = ""
         self._state: MatchState | None = None
+
+    def use_secret(self, secret: str) -> None:
+        """Call before the first event (``session.play`` and ``duel replay --view arena`` do)."""
+        self._secret = secret
 
     @property
     def state(self) -> MatchState | None:
@@ -73,6 +88,7 @@ class MatchFold:
     def __call__(self, event: Event) -> None:
         if self._state is None:
             self._state = ev.initial_state(self._match_id, event)
+            self._state.secret = self._secret
         ev.apply(self._state, event)
         hook = HOOKS.get(event.type)
         handler: Callable[[MatchState, Event], None] | None = getattr(self, hook, None) if hook else None
@@ -98,7 +114,7 @@ def attempt_view(s: MatchState, e: Event) -> AttemptView:
     assert ch.spec is not None, "only valid challenges are attacked"
     captured = s.attempts[key][-1].captured
     award = solve_award(ch.spec, ch.round, n, s.rules.scoring) if captured else 0
-    return AttemptView(attacker, ch.author, scrub(ch.spec.title), n, captured, award)
+    return AttemptView(attacker, ch.author, shown(s, ch.spec.title), n, captured, award)
 
 
 def defense(s: MatchState, e: Event) -> tuple[Attack, Challenge, int] | None:
@@ -115,7 +131,7 @@ def verdict(s: MatchState, e: Event) -> tuple[Challenge, str, bool]:
     """(challenge, shown title, valid) plus the verdict text via ``verdict_text``."""
     v = Validation.model_validate(e.data["validation"])
     ch = s.challenges[v.challenge_id]
-    title = scrub(ch.spec.title) if ch.spec else "forfeit"
+    title = shown(s, ch.spec.title) if ch.spec else "forfeit"
     return ch, title, v.valid
 
 
@@ -126,7 +142,8 @@ def verdict_text(s: MatchState, e: Event) -> str:
     if v.reason == ATTACK_TIMEOUT:
         return "voided ⌛ too slow (0 both sides)"
     rule = s.rules.scoring
-    return f"rejected ✗ ({scrub(v.reason)}) -{rule.invalid_penalty * weight(s.challenges[v.challenge_id].round, rule)}"
+    penalty = rule.invalid_penalty * weight(s.challenges[v.challenge_id].round, rule)
+    return f"rejected ✗ ({shown(s, v.reason)}) -{penalty}"
 
 
 def labels(agents: Sequence[AgentSpec]) -> dict[str, str]:
