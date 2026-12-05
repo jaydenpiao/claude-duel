@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TextIO
 
-from claude_duel.domain.flags import scrub
 from claude_duel.domain.models import Challenge, Event, MatchState, Stage
 from claude_duel.presentation.common import (
     MatchFold,
@@ -19,6 +18,7 @@ from claude_duel.presentation.common import (
     defense,
     handicap_text,
     result,
+    shown,
     snippet,
     spend,
     verdict,
@@ -26,7 +26,7 @@ from claude_duel.presentation.common import (
     who,
 )
 
-__all__ = ["Commentary", "scrub", "snippet"]
+__all__ = ["Commentary", "snippet"]
 
 RULE = "─" * 48
 
@@ -69,11 +69,11 @@ class Commentary(MatchFold):
     def _built(self, s: MatchState, e: Event) -> None:
         ch = Challenge.model_validate(e.data["challenge"])
         if ch.spec is None:
-            self._say(f"{who(s, ch.author)} forfeited a challenge: {scrub(ch.forfeit_reason or 'no valid answer')}")
+            self._say(f"{who(s, ch.author)} forfeited a challenge: {shown(s, ch.forfeit_reason or 'no valid answer')}")
             return
-        self._say(f"{who(s, ch.author)} built a challenge guarding the arena's flag: {scrub(ch.spec.title)}")
+        self._say(f"{who(s, ch.author)} built a challenge guarding the arena's flag: {shown(s, ch.spec.title)}")
         self._say(f"  difficulty {ch.spec.difficulty} · {len(ch.spec.source.splitlines())} lines")
-        for line in snippet(ch.spec.source):
+        for line in snippet(s, ch.spec.source):
             self._say(f"  │ {line}")
 
     def _validated(self, s: MatchState, e: Event) -> None:
@@ -89,7 +89,7 @@ class Commentary(MatchFold):
         held = defense(s, e)
         if held is not None:
             atk, ch, award = held
-            self._say(f"  → defended ({atk.reason}), {who(s, ch.author)} +{award}")
+            self._say(f"  → defended ({shown(s, atk.reason)}), {who(s, ch.author)} +{award}")
 
     def _scored(self, s: MatchState, e: Event) -> None:
         self._say(f"scoreboard after round {e.data['round']}: {board(s)}")
@@ -104,7 +104,7 @@ class Commentary(MatchFold):
         self._say("resuming where the match stopped")
 
     def _failed(self, s: MatchState, e: Event) -> None:
-        self._say(f"match failed during {s.failed_stage}: {scrub(s.failure or '')}")
+        self._say(f"match failed during {s.failed_stage}: {shown(s, s.failure or '')}")
         self._say(f"resume with: duel resume {s.match_id}")
 
     def _final(self, s: MatchState) -> None:

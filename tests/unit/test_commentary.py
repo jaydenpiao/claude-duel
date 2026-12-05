@@ -13,11 +13,12 @@ from claude_duel.app.budget import BudgetLimits
 from claude_duel.app.session import play
 from claude_duel.config import Settings
 from claude_duel.domain import events as ev
+from claude_duel.domain.flags import scrub
 from claude_duel.domain.models import Event, Rules
 from claude_duel.observability import InMemoryMetrics
-from claude_duel.presentation.commentary import Commentary, scrub, snippet
+from claude_duel.presentation.commentary import Commentary, snippet
 from claude_duel.presentation.common import labels
-from tests.helpers import FLAG, forfeit_events, match_events
+from tests.helpers import FLAG, forfeit_events, match_events, match_state
 
 SNAPSHOT = Path(__file__).parent.parent / "snapshots" / "commentary_fake_match.txt"
 
@@ -48,9 +49,9 @@ def test_scrub_and_snippet() -> None:
     assert FLAG not in scrub(f"x {FLAG} y")
     assert scrub("key sk-abcdefgh12345678 ok") == "key <redacted> ok"
     assert scrub("secret " + "ab" * 32) == "secret <redacted>"
-    lines = snippet("a\n\nb\nc\nd\ne\n")
+    lines = snippet(match_state(), "a\n\nb\nc\nd\ne\n")
     assert lines == ["a", "b", "c", "… (+2 lines)"]
-    assert snippet("x" * 200)[0] == "x" * 72
+    assert snippet(match_state(), "x" * 200)[0] == "x" * 72
 
 
 def _state_events(*extra: Event) -> list[Event]:

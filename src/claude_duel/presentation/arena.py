@@ -20,7 +20,6 @@ from rich.text import Text
 
 from claude_duel.domain.errors import HeatBoundError
 from claude_duel.domain.events import CallCharged
-from claude_duel.domain.flags import scrub
 from claude_duel.domain.heat import HeatScorer, Hot, heat_label
 from claude_duel.domain.models import Challenge, Event, MatchState, Stage
 from claude_duel.domain.moments import moment_of
@@ -33,6 +32,7 @@ from claude_duel.presentation.common import (
     defense,
     leader,
     result,
+    shown,
     spend,
     verdict,
     verdict_text,
@@ -162,8 +162,8 @@ def _lane(p: Player, style: str) -> list[Text]:
     return rows if len(rows) > 1 or p.cost or p.phase else []
 
 
-def _short(text: str, n: int = PREVIEW_CHARS) -> str:
-    one = " ".join(scrub(text).split())
+def _short(s: MatchState, text: str, n: int = PREVIEW_CHARS) -> str:
+    one = " ".join(shown(s, text).split())
     return one if len(one) <= n else one[: n - 1] + "…"
 
 
@@ -291,13 +291,13 @@ class ArenaView(MatchFold):
             f"${d.usd:.4f} · {d.elapsed_ms / 1000:.1f}s{cut}{declined}"
         )
         if d.summary:
-            p.thought = _short(d.summary, 120)
+            p.thought = _short(s, d.summary, 120)
         self._last_caller = p.key
 
     def _rejected(self, s: MatchState, e: Event) -> None:
         p = self._player(self._last_caller)
         if p is not None:
-            p.act(f"build rejected ✗ {_short(str(e.data['error']))}")
+            p.act(f"build rejected ✗ {_short(s, str(e.data['error']))}")
 
     def _created(self, s: MatchState, e: Event) -> None:
         self.model.players = [Player(who(s, a.name), a.model or "default", key=a.name) for a in s.agents]
@@ -316,11 +316,11 @@ class ArenaView(MatchFold):
 
     def _built(self, s: MatchState, e: Event) -> None:
         ch = Challenge.model_validate(e.data["challenge"])
-        what = f"built {scrub(ch.spec.title)!r}" if ch.spec else "forfeited a trap"
+        what = f"built {shown(s, ch.spec.title)!r}" if ch.spec else "forfeited a trap"
         self.model.log(f"{who(s, ch.author)} {what}")
         p = self._player(ch.author)
         if p is not None and ch.spec:
-            p.preview = _short(f"{ch.spec.title}: {ch.spec.description}", 90)
+            p.preview = _short(s, f"{ch.spec.title}: {ch.spec.description}", 90)
 
     def _validated(self, s: MatchState, e: Event) -> None:
         ch, title, _ = verdict(s, e)
@@ -328,12 +328,12 @@ class ArenaView(MatchFold):
         self._phases(s)
         p = self._player(ch.author)
         if p is not None:
-            p.act(f"arena check {title!r}: {_short(verdict_text(s, e))}")
+            p.act(f"arena check {title!r}: {_short(s, verdict_text(s, e))}")
 
     def _started(self, s: MatchState, e: Event) -> None:
         cid, _, attacker = str(e.data["key"]).rpartition(":")
         ch = s.challenges[cid]
-        title = scrub(ch.spec.title) if ch.spec else "forfeit"
+        title = shown(s, ch.spec.title) if ch.spec else "forfeit"
         self.model.busy = True
         self._phases(s, attacker)
         self.model.now = (
@@ -358,7 +358,7 @@ class ArenaView(MatchFold):
         held = defense(s, e)
         if held is not None:
             _, ch, award = held
-            self.model.flash = f"🛡 {who(s, ch.author)} defended {scrub(ch.spec.title if ch.spec else '')!r} +{award}"
+            self.model.flash = f"🛡 {who(s, ch.author)} defended {shown(s, ch.spec.title if ch.spec else '')!r} +{award}"
             self.model.log(self.model.flash)
 
     def _scored(self, s: MatchState, e: Event) -> None:
@@ -370,7 +370,7 @@ class ArenaView(MatchFold):
             atk = next((a for a in s.attacks.values() if a.challenge_id == cid), None)
             if ch is None or atk is None:  # only a forged log names a capture that never happened
                 continue
-            title = scrub(ch.spec.title) if ch.spec else "forfeit"
+            title = shown(s, ch.spec.title) if ch.spec else "forfeit"
             self.model.log(f"{who(s, atk.attacker)} +{pts} for {who(s, ch.author)}'s {title!r}")
         lines = {cid: line for cid, line in cast("dict[str, int]", e.data.get("heat", {})).items() if line}
         rnd = int(str(e.data["round"]))
@@ -380,7 +380,7 @@ class ArenaView(MatchFold):
             if ch is not None:
                 pct = f"heat {heat_label(hot[cid])} " if cid in hot else "heat "
                 self.model.log(
-                    f"🔥 {who(s, ch.author)}'s {scrub(ch.spec.title) if ch.spec else 'forfeit'!r} {pct}-{line}"
+                    f"🔥 {who(s, ch.author)}'s {shown(s, ch.spec.title) if ch.spec else 'forfeit'!r} {pct}-{line}"
                 )
         lead = leader(s)
         self.model.log(
@@ -404,7 +404,7 @@ class ArenaView(MatchFold):
             return
         ch = s.challenges[m.subject]
         attacker = m.by.rpartition(":")[2]
-        title = scrub(ch.spec.title) if ch.spec else ""
+        title = shown(s, ch.spec.title) if ch.spec else ""
         self.model.flash = f"👻 {attacker}'s ghost struck {ch.author}'s {title!r} (no call)"
         self.model.log(self.model.flash)
 
@@ -426,7 +426,7 @@ class ArenaView(MatchFold):
     def _failed(self, s: MatchState, e: Event) -> None:
         self.model.busy = False
         self.model.now = f"match failed during {s.failed_stage}"
-        self.model.banner = f"failed: {scrub(s.failure or '')} · duel resume {s.match_id}"
+        self.model.banner = f"failed: {shown(s, s.failure or '')} · duel resume {s.match_id}"
 
 
 def _heat_view(state: MatchState, round_no: int, scorer: HeatScorer | None = None) -> dict[str, Hot]:

@@ -45,6 +45,7 @@ from claude_duel.app.tournament import play_tournament
 from claude_duel.config import Settings, load_settings
 from claude_duel.domain.errors import ConfigError, DuelError, HeatBoundError
 from claude_duel.domain.events import fold
+from claude_duel.domain.flags import match_flags, redact
 from claude_duel.domain.models import AgentSpec, Event, MatchState, Stage
 from claude_duel.domain.modes import MODES, preset
 from claude_duel.domain.ratings import ratings, results
@@ -222,12 +223,12 @@ def _dispatch(args: argparse.Namespace) -> int:
         return handlers[args.cmd]()
     snapshot, events = build_store(settings).load(args.match_id), build_event_log(settings).read(args.match_id)
     if args.view == "arena":
-        _rewatch(settings, args.match_id, events, max(args.pace, 0.0))
+        _rewatch(settings, snapshot, events, max(args.pace, 0.0))
     report = replay(snapshot, events)
     for warning in report.warnings:
         print(f"warning: {warning}", file=sys.stderr)
     if args.transcript:
-        print("\n".join(report.transcript))
+        print(_transcript(snapshot, report.transcript))
     print(
         f"replay consistent={report.consistent}"
         f" recomputed={_relabel(report.recomputed, snapshot.agents)}"
@@ -242,6 +243,14 @@ def _dispatch(args: argparse.Namespace) -> int:
     return 0 if report.consistent and not bad else 1
 
 
+def _transcript(snapshot: MatchState, lines: list[str]) -> str:
+    """``duel replay --transcript``: the log is flag-free by the engine's guard; this is the backstop with the match's
+    flags (#128). ``redact``, not ``scrub``: the audit view keeps hashes, and the dict repr already escapes control
+    characters. Done here, not in ``replay``, which every run, card and series calls."""
+    flags = tuple(match_flags(snapshot))
+    return "\n".join(redact(line, flags) for line in lines)
+
+
 def _relabel(scores: object, agents: Sequence[AgentSpec]) -> object:
     """Key a per-agent score dict by model label (model+(A/B) when both sides share a model)."""
     if not isinstance(scores, dict):
@@ -252,8 +261,10 @@ def _relabel(scores: object, agents: Sequence[AgentSpec]) -> object:
     return {names.get(k, k): v for k, v in scores.items()}
 
 
-def _rewatch(settings: Settings, mid: str, events: list[Event], pace: float) -> None:
+def _rewatch(settings: Settings, snapshot: MatchState, events: list[Event], pace: float) -> None:
+    mid = snapshot.match_id
     view = ArenaView(Console(), mid, settings.budget.lifetime_max_usd, build_ledger(settings).total_usd, pace=pace)
+    view.use_secret(snapshot.secret)
     try:
         for e in events:
             try:

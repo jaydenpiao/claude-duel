@@ -18,7 +18,7 @@ from claude_duel.domain.heat_bound import admit
 from claude_duel.domain.heat_tokens import HISTORY_MATCHES
 from claude_duel.domain.models import AgentSpec, MatchState
 from claude_duel.observability import log
-from claude_duel.ports import EventObserver, MatchStore, Metrics
+from claude_duel.ports import EventObserver, KeyedObserver, MatchStore, Metrics
 
 _LOG = logging.getLogger(__name__)
 
@@ -78,11 +78,14 @@ def play(
     """Run or resume a match. A resumed match keeps its saved agents, models, rules and limits.
 
     ``observer`` sees the match's existing events first (on resume), then each new one once it is
-    durable, applied and saved. It is isolated: its failures never affect the match.
+    durable, applied and saved. It is isolated: its failures never affect the match. A ``KeyedObserver``
+    gets the match secret first, so it can redact this match's flags.
     """
     store = build_store(settings)
     with store.lock(match_id):
         state = open_match(store, settings, match_id, history_prefix=history_prefix)
+        if isinstance(observer, KeyedObserver):
+            observer.use_secret(state.secret)
         engine = build_engine(settings, metrics, store, state.agents, observer, budget)
         engine.replay_to_observer(state)
         return engine.run(state)

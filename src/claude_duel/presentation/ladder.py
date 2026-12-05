@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, TextIO, cast
 from claude_duel.app.budget import vendor_of
 from claude_duel.domain import events as ev
 from claude_duel.domain import ladder as ld
+from claude_duel.domain.flags import challenge_flags, last_flag_epoch, scrub
 from claude_duel.domain.ladder import LadderState
 from claude_duel.domain.models import Event
 
@@ -151,16 +152,26 @@ def comparison_view(cmp: Comparison) -> dict[str, object]:
 
 class LadderTicker:
     """EventObserver for `duel ladder --watch`: one line per half, build, attack and problem, plus a running spend.
-    It prints ids, names, outcomes and dollars only (never payloads, prompts, framing text or flags)."""
+    It prints ids, names, outcomes and dollars only (never payloads, prompts, framing text or flags); a forfeit
+    reason (it can quote the model's answer) is scrubbed with that challenge's flags (``ports.KeyedObserver``)."""
 
     def __init__(self, out: TextIO) -> None:
         self._out = out
+        self._secret = ""
         self.halves = 0
         self.usd = 0.0
 
     def _say(self, line: str) -> None:
         self._out.write(line + "\n")
         self._out.flush()
+
+    def use_secret(self, secret: str) -> None:
+        """``play`` calls this before each match's events (one ticker watches every half)."""
+        self._secret = secret
+
+    def _forfeit(self, ch: dict[str, Any]) -> str:
+        flags = tuple(challenge_flags(self._secret, str(ch["id"]), last_flag_epoch(int(ch.get("flag_epoch", 0)))))
+        return f"forfeit ({scrub(str(ch.get('forfeit_reason')), flags)})"
 
     def __call__(self, e: Event) -> None:
         d = cast(dict[str, Any], e.data)
@@ -170,7 +181,7 @@ class LadderTicker:
             self._say(f"half {self.halves}: {names}")
         elif e.type == ev.CHALLENGE_BUILT:
             ch = cast(dict[str, Any], d["challenge"])
-            what = "built" if ch.get("spec") else f"forfeit ({ch.get('forfeit_reason')})"
+            what = "built" if ch.get("spec") else self._forfeit(ch)
             self._say(f"  {ch['author']} {what} {ch['id']}")
         elif e.type == ev.CHALLENGE_ATTACKED:
             a = cast(dict[str, Any], d["attack"])

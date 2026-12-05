@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -180,6 +180,17 @@ class EventLog(Protocol):
 
 EventObserver = Callable[[Event], None]
 """Called with each event after it is durably appended (e.g. the CLI commentary)."""
+
+
+@runtime_checkable
+class KeyedObserver(Protocol):
+    """An ``EventObserver`` that redacts with the match's own flags (#128).
+
+    The secret is never in the event log, so ``session.play`` hands it over before the first event."""
+
+    def __call__(self, event: Event) -> None: ...
+
+    def use_secret(self, secret: str) -> None: ...
 
 
 Row = dict[str, object]

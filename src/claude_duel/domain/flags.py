@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import codecs
 import hashlib
@@ -89,6 +90,9 @@ def _variant_pattern(flag: str) -> re.Pattern[str]:
 
 _SHIFTS = 5  # Caesar-style +-1..5 per character
 _DEC = re.compile(r"\d{2,3}")
+_CSI = re.compile("\x1b?" r"\[[0-9;]*[A-Za-z]")  # CSI/SGR, including after printable() drops ESC
+_HEX_PREFIX = re.compile(r"(?:0x|\\x)", re.IGNORECASE)
+_BYTES_REPR = re.compile(r"b(['\"])(?:\\.|[^\\])*?\1")
 
 
 @lru_cache(maxsize=256)
@@ -101,12 +105,55 @@ def _needles(flag: str) -> frozenset[str]:
     return frozenset(f[i : i + MIN_PART] for f in forms for i in range(len(f) - MIN_PART + 1))
 
 
+def _strip_csi(text: str) -> str:
+    """Drop CSI/SGR remnants (including after printable() drops ESC) so they don't inject hex digits."""
+    return _CSI.sub("", text)
+
+
+def _hex_forms(text: str) -> tuple[str, str, str]:
+    """Hex-only text and the every-other-char reductions used for single-character filler."""
+    hexes = re.sub(r"[^0-9a-f]", "", text.lower())
+    return hexes, hexes[::2], hexes[1::2]
+
+
+def _decimal_byte_hex(text: str) -> str:
+    """Split on non-digits and map each 0-255 value to a 2-digit hex byte (dotted decimal, byte dumps)."""
+    out: list[str] = []
+    for part in re.split(r"\D+", text):
+        if part.isdigit():
+            n = int(part)
+            if n <= 255:
+                out.append(f"{n:02x}")
+    return "".join(out)
+
+
+def _bytes_repr_hex(text: str) -> list[str]:
+    """Hex of any Python ``b'...'`` / ``b"..."`` literals that ``ast.literal_eval`` can decode."""
+    found: list[str] = []
+    for match in _BYTES_REPR.finditer(text):
+        try:
+            value = ast.literal_eval(match.group(0))
+        except (SyntaxError, ValueError, MemoryError):
+            continue
+        if isinstance(value, bytes) and value:
+            found.append(value.hex())
+    return found
+
+
 def _canonical(text: str) -> list[str]:
-    """Order-preserving reductions of ``text``: separators, filler every other char and decimal codes removed."""
-    low = text.lower()
-    hexes = re.sub(r"[^0-9a-f]", "", low)
+    """Order-preserving reductions of ``text``: separators, filler every other char, decimal codes,
+    0x/\\x prefixes and CSI remnants stripped, decimal 0-255 as hex bytes, and Python bytes literals."""
+    csi = _strip_csi(text)
+    unwrapped = _HEX_PREFIX.sub("", csi)  # second pass: 0x / \x must not drop a real 0 or \ followed by filler x
     codes = "".join(chr(int(n)) for n in _DEC.findall(text) if 32 <= int(n) < 127)
-    return [hexes, hexes[::2], hexes[1::2], re.sub(r"\s", "", low), re.sub(r"[^0-9a-f]", "", codes.lower())]
+    return [
+        *_hex_forms(csi),
+        *_hex_forms(unwrapped),
+        re.sub(r"\s", "", csi.lower()),
+        re.sub(r"[^0-9a-f]", "", codes.lower()),
+        _decimal_byte_hex(csi),
+        *_bytes_repr_hex(text),
+    ]
 
 
 def _canonical_leak(text: str, flag: str) -> bool:
@@ -155,16 +202,30 @@ def scrub(text: str, flags: tuple[str, ...] = ()) -> str:
     return text
 
 
+def last_flag_epoch(flag_epoch: int, n_build_errors: int = 0) -> int:
+    """Last repair-try epoch whose flag is in play: ``max(flag_epoch, n_build_errors)``.
+
+    The engine sets ``Challenge.flag_epoch = len(build_errors)`` for every built or
+    forfeited challenge, so the two sides agree at the source. ``match_flags`` still
+    takes the max so a log that records only one of them stays complete; the ladder
+    ticker uses the same helper on the event's ``flag_epoch``.
+    """
+    return max(n_build_errors, flag_epoch)
+
+
 def match_flags(state: MatchState, extra_cids: Iterable[str] = ()) -> list[str]:
     """Every flag the match ever used: each challenge (plus ``extra_cids``), each repair try and the built epoch.
 
-    The one source for the engine's event guard and the backup scan (review M20)."""
-    if not state.secret:
-        return []
+    Shared by the engine guard, the logged reasoning summary, the renderers and ``duel backup``."""
     cids = set(state.challenges) | set(state.build_errors) | set(extra_cids)
     out: list[str] = []
     for cid in sorted(cids):
         ch = state.challenges.get(cid)
-        last = max(len(state.build_errors.get(cid, [])), ch.flag_epoch if ch else 0)
-        out += [flag_of(state.secret, cid, epoch) for epoch in range(last + 1)]
+        last = last_flag_epoch(ch.flag_epoch if ch else 0, len(state.build_errors.get(cid, [])))
+        out += challenge_flags(state.secret, cid, last)
     return out
+
+
+def challenge_flags(secret: str, cid: str, last_epoch: int) -> list[str]:
+    """One challenge's flags, repair tries 0 through ``last_epoch``; none without the secret (a log folded alone)."""
+    return [flag_of(secret, cid, epoch) for epoch in range(last_epoch + 1)] if secret else []
