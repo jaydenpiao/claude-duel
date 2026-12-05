@@ -18,16 +18,20 @@ def any_source(source: str) -> bool:
 FLAG = "DUEL{0123456789abcdef0123456789abcdef}"
 
 
-def match_events(*extra: Event) -> list[Event]:
-    """A created event for a 1-round alice-vs-bob match, then ``extra``."""
-    state = MatchState(
+def match_state() -> MatchState:
+    """A fresh 1-round alice-vs-bob match ``m`` with secret ``s``."""
+    return MatchState(
         match_id="m",
         secret="s",
         agents=(AgentSpec(name="alice"), AgentSpec(name="bob")),
         rules=Rules(rounds=1),
         limits=SandboxLimits(),
     )
-    return [Event(seq=0, type=ev.MATCH_CREATED, trace_id="t", data=ev.created_data(state)), *extra]
+
+
+def match_events(*extra: Event) -> list[Event]:
+    """A created event for ``match_state()``, then ``extra``."""
+    return [Event(seq=0, type=ev.MATCH_CREATED, trace_id="t", data=ev.created_data(match_state())), *extra]
 
 
 def forfeit_events(reject_reason: str, failure: str) -> list[Event]:

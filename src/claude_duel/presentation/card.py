@@ -68,6 +68,8 @@ def _refusal_label(events: list[Event]) -> str:
 
 
 def _t(x: int, y: int, text: str, size: int = 20, fill: str = "#e5e7eb", weight: str = "normal") -> str:
+    # Flag-free ``scrub`` on purpose (#128): a card holds no model text (names, models, numbers, the result line),
+    # and the module keeps its promise never to read the secret, so it has no match flags to pass.
     return f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}">{escape(scrub(text))}</text>'
 
 

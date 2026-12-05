@@ -159,12 +159,15 @@ def match_flags(state: MatchState, extra_cids: Iterable[str] = ()) -> list[str]:
     """Every flag the match ever used: each challenge (plus ``extra_cids``), each repair try and the built epoch.
 
     The one source for the engine's event guard and the backup scan (review M20)."""
-    if not state.secret:
-        return []
     cids = set(state.challenges) | set(state.build_errors) | set(extra_cids)
     out: list[str] = []
     for cid in sorted(cids):
         ch = state.challenges.get(cid)
         last = max(len(state.build_errors.get(cid, [])), ch.flag_epoch if ch else 0)
-        out += [flag_of(state.secret, cid, epoch) for epoch in range(last + 1)]
+        out += challenge_flags(state.secret, cid, last)
     return out
+
+
+def challenge_flags(secret: str, cid: str, last_epoch: int) -> list[str]:
+    """One challenge's flags, repair tries 0 through ``last_epoch``; none without the secret (a log folded alone)."""
+    return [flag_of(secret, cid, epoch) for epoch in range(last_epoch + 1)] if secret else []

@@ -18,7 +18,7 @@ from claude_duel.domain import events as ev
 from claude_duel.domain.models import Event, Rules
 from claude_duel.observability import InMemoryMetrics
 from claude_duel.presentation.arena import ArenaModel, ArenaView, Player, _lane, _short, frame, meter, sparkline, tug
-from tests.helpers import FLAG, forfeit_events
+from tests.helpers import FLAG, forfeit_events, match_state
 
 SNAPSHOT = Path(__file__).parent.parent / "snapshots" / "arena_fake_match.txt"
 
@@ -138,7 +138,9 @@ def test_replay_rewatches_in_arena(
 
 
 def test_lane_shows_phase_actions_preview_and_thought_without_flags() -> None:
-    p = Player("m1", "m1", key="alice", phase="attacking", preview=_short("Maze: DUEL{" + "ab" * 16 + "}"))
+    p = Player(
+        "m1", "m1", key="alice", phase="attacking", preview=_short(match_state(), "Maze: DUEL{" + "ab" * 16 + "}")
+    )
     for i in range(5):
         p.act(f"try {i}")
     p.thought = "route around the wall"

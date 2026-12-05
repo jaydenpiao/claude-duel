@@ -504,10 +504,7 @@ class MatchEngine:
     @staticmethod
     def _summary(state: MatchState, text: str) -> str:
         """Reasoning summary for the log: one line, capped, every flag of the match and flag-shaped text redacted."""
-        line = scrub(" ".join(text.split()))
-        cids = set(state.challenges) | set(state.build_errors)
-        flags = [flag_of(state.secret, c, e) for c in cids for e in range(len(state.build_errors.get(c, [])) + 1)]
-        line = redact(line, tuple(flags)) if state.secret else line
+        line = scrub(" ".join(text.split()), tuple(match_flags(state)))
         return line[:SUMMARY_CHARS] + ("…" if len(line) > SUMMARY_CHARS else "")
 
     @staticmethod
