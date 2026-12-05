@@ -155,15 +155,26 @@ def scrub(text: str, flags: tuple[str, ...] = ()) -> str:
     return text
 
 
+def last_flag_epoch(flag_epoch: int, n_build_errors: int = 0) -> int:
+    """Last repair-try epoch whose flag is in play: ``max(flag_epoch, n_build_errors)``.
+
+    The engine sets ``Challenge.flag_epoch = len(build_errors)`` for every built or
+    forfeited challenge, so the two sides agree at the source. ``match_flags`` still
+    takes the max so a log that records only one of them stays complete; the ladder
+    ticker uses the same helper on the event's ``flag_epoch``.
+    """
+    return max(n_build_errors, flag_epoch)
+
+
 def match_flags(state: MatchState, extra_cids: Iterable[str] = ()) -> list[str]:
     """Every flag the match ever used: each challenge (plus ``extra_cids``), each repair try and the built epoch.
 
-    The one source for the engine's event guard and the backup scan (review M20)."""
+    Shared by the engine guard, the logged reasoning summary, the renderers and ``duel backup``."""
     cids = set(state.challenges) | set(state.build_errors) | set(extra_cids)
     out: list[str] = []
     for cid in sorted(cids):
         ch = state.challenges.get(cid)
-        last = max(len(state.build_errors.get(cid, [])), ch.flag_epoch if ch else 0)
+        last = last_flag_epoch(ch.flag_epoch if ch else 0, len(state.build_errors.get(cid, [])))
         out += challenge_flags(state.secret, cid, last)
     return out
 

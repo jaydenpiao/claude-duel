@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from weakref import ref
 
 from claude_duel.domain import events as ev
-from claude_duel.domain.flags import match_flags, scrub
+from claude_duel.domain.flags import last_flag_epoch, match_flags, scrub
 from claude_duel.domain.models import (
     ATTACK_TIMEOUT,
     AgentSpec,
@@ -48,11 +49,52 @@ HOOKS = {
 }
 
 
+# Flag set for ``shown``, keyed by the fold's live MatchState (id, plus a weakref
+# so discarded folds don't leak). Recomputed when the secret or a last epoch changes (L185).
+# MatchState is unhashable, so this cannot be a WeakKeyDictionary.
+_FlagEntry = tuple[ref[MatchState], tuple[object, ...], tuple[str, ...]]
+_FLAGS: dict[int, _FlagEntry] = {}
+
+
+def _flag_sig(s: MatchState) -> tuple[object, ...]:
+    cids = set(s.challenges) | set(s.build_errors)
+    return (
+        s.secret,
+        tuple(
+            sorted(
+                (
+                    cid,
+                    last_flag_epoch(
+                        s.challenges[cid].flag_epoch if cid in s.challenges else 0,
+                        len(s.build_errors.get(cid, [])),
+                    ),
+                )
+                for cid in cids
+            )
+        ),
+    )
+
+
+def _flags_of(s: MatchState) -> tuple[str, ...]:
+    sig = _flag_sig(s)
+    key = id(s)
+    cached = _FLAGS.get(key)
+    if cached is not None and cached[0]() is s and cached[1] == sig:
+        return cached[2]
+    flags = tuple(match_flags(s))
+
+    def _drop(_wr: ref[MatchState], k: int = key) -> None:
+        _FLAGS.pop(k, None)
+
+    _FLAGS[key] = (ref(s, _drop), sig, flags)
+    return flags
+
+
 def shown(s: MatchState, text: str) -> str:
     """``scrub`` with every flag of the match: the one redactor for model text a renderer shows (#128).
 
     ``s`` is a fold of the log, which has no secret; ``MatchFold.use_secret`` puts it back."""
-    return scrub(text, tuple(match_flags(s)))
+    return scrub(text, _flags_of(s))
 
 
 def snippet(s: MatchState, source: str) -> list[str]:

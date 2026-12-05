@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, TextIO, cast
 from claude_duel.app.budget import vendor_of
 from claude_duel.domain import events as ev
 from claude_duel.domain import ladder as ld
-from claude_duel.domain.flags import challenge_flags, scrub
+from claude_duel.domain.flags import challenge_flags, last_flag_epoch, scrub
 from claude_duel.domain.ladder import LadderState
 from claude_duel.domain.models import Event
 
@@ -170,7 +170,7 @@ class LadderTicker:
         self._secret = secret
 
     def _forfeit(self, ch: dict[str, Any]) -> str:
-        flags = tuple(challenge_flags(self._secret, str(ch["id"]), int(ch.get("flag_epoch", 0))))
+        flags = tuple(challenge_flags(self._secret, str(ch["id"]), last_flag_epoch(int(ch.get("flag_epoch", 0)))))
         return f"forfeit ({scrub(str(ch.get('forfeit_reason')), flags)})"
 
     def __call__(self, e: Event) -> None:

@@ -18,10 +18,10 @@ from claude_duel.app.replay import replay
 from claude_duel.app.session import play
 from claude_duel.config import Settings
 from claude_duel.domain import events as ev
-from claude_duel.domain.flags import assert_no_flag, flag_of, scrub
+from claude_duel.domain.flags import assert_no_flag, flag_of, last_flag_epoch, scrub
 from claude_duel.domain.models import Event, Rules
 from claude_duel.observability import InMemoryMetrics
-from claude_duel.presentation import arena
+from claude_duel.presentation import arena, common
 from claude_duel.presentation.arena import ArenaView, frame
 from claude_duel.presentation.commentary import Commentary
 from claude_duel.presentation.ladder import LadderTicker
@@ -167,3 +167,32 @@ def test_rewatch_keys_the_arena(
     capsys.readouterr()
     assert len(keys) == 1
     assert len(keys[0]) == 64  # the match secret (token_hex(32))
+
+
+def test_last_flag_epoch_pins_the_engine_invariant() -> None:
+    assert last_flag_epoch(3, 3) == 3
+    assert last_flag_epoch(3, 0) == 3  # ladder ticker: the event carries flag_epoch only
+    assert last_flag_epoch(0, 3) == 3  # a log that recorded build_errors only
+    assert last_flag_epoch(2, 5) == 5
+
+
+def test_shown_reuses_cached_flags_until_they_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    snapshot = ev.fold("m", _events())
+    snapshot.secret = "s"
+    calls = {"n": 0}
+    real = common.match_flags
+
+    def counted(state: object, extra_cids: object = ()) -> list[str]:
+        calls["n"] += 1
+        return real(state, extra_cids)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(common, "match_flags", counted)
+    common.shown(snapshot, "a")
+    common.shown(snapshot, "b")
+    assert calls["n"] == 1
+    snapshot.build_errors.setdefault("c1", []).append("x")
+    common.shown(snapshot, "c")
+    assert calls["n"] == 2
+    snapshot.secret = "other"
+    common.shown(snapshot, "d")
+    assert calls["n"] == 3
