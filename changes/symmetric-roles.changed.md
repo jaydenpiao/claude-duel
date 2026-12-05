@@ -1,1 +1,0 @@
-- The descriptive by-role split treats a fully refused or policy-blocked offense as no result for both author and attacker (no held or built on that challenge, and no miss). Official board scores are unchanged. show-1: Opus held 0/10 and captured 1/8, Sol held 7/8 and captured 10/10.

@@ -53,9 +53,9 @@ On show-1, Opus 5.5 refused **9** attack replies and Sol 6.2 refused **0** (type
 `AttackAttempt.refused` flags in the event logs; policy-blocked 0 / 0, counted apart from model refusals). The
 refusals were on boards 3–5; boards 1–2 had none. Like-for-like (descriptive, not a verdict): record 0-2-0 on
 those 2 boards — no clean winner or margin, because fewer than 6 clean boards remain. There were no build
-refusals (0 / 0). By role over all 5 boards (descriptive): Opus held 0 of its 10 challenges and captured 1 of the
+refusals (0 / 0). By role over all 5 boards (descriptive): Opus held 0 of 10 counted challenges and captured 1 of the
 8 Sol challenges it attacked; its other 2 attacks were refused on every try, so they are "no result" for both
-roles, not misses or holds. Sol held 7 of 8 and captured 10 of 10. This is n=5, so the official verdict stays
+roles, not misses or holds, and are excluded from Sol's author count. Sol held 7 of 8 counted challenges and captured 10 of 10. This is n=5, so the official verdict stays
 "inconclusive" (the margin test cannot reach p <= 0.035) and is still Sol 5-0; the clean cut is not a ranking.
 
 Black Box Arena v2 (pages fetched 2026-11-30) reports a like-for-like cut for the same Sol/Astra 6.2 high models:
@@ -79,7 +79,7 @@ duel --config configs/eval.toml ladder examples/showcase-opus-vs-sol.toml --boar
 Re-running an id resumes it. Keys come from the environment only and are never printed or stored.
 
 The published refusal, like-for-like and by-role numbers (Opus 9 / Sol 0, record 0-2-0 on 2 clean boards, Opus
-held 0/10 and captured 1/8, Sol held 7/8 and captured 10/10) are pinned, $0, by:
+held 0/10 counted challenges and captured 1/8, Sol held 7/8 counted challenges and captured 10/10) are pinned, $0, by:
 
 ```bash
 pytest tests/unit/test_duplicate.py::test_refusal_view_on_show1_fixture \

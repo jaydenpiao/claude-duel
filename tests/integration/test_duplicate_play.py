@@ -193,7 +193,7 @@ def test_refusals_reach_the_like_for_like_view_through_verify_and_the_cli(
     assert (view["affected_boards"], view["refusal_dominated"]) == (2, True)
     assert view["like_for_like"] == {"descriptive": True, "boards": 0, "record": {"wins": 0, "losses": 0, "ties": 0}}
     assert "refused_boards" not in view
-    assert view["roles"]["weak"] == {"author": {"held": 0, "built": 8}, "attacker": None}
+    assert view["roles"]["weak"] == {"author": {"held": 0, "counted": 8}, "attacker": None}
 
 
 def test_build_refusals_reach_the_like_for_like_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
