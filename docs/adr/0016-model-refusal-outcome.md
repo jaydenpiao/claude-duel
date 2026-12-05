@@ -60,6 +60,6 @@ ladder (`ladder_paused`); the step's decided boards are kept and the next run re
 anywhere in that process stops the current match.
 
 Addendum (descriptive by-role split): a fully refused or policy-blocked offense is no result for both roles in
-`roles()` — the author is not credited a hold or a build, and the attacker is not credited a miss. Official board
-scores still pay the defense award when the attacker never captures. show-1: Opus held 0/10 and captured 1/8, Sol
-held 7/8 and captured 10/10 (was 9/10 when refused offenses still counted as holds).
+`roles()` — the author is not credited a hold or a counted challenge, and the attacker is not credited a miss.
+Official board scores still pay the defense award when the attacker never captures. show-1: Opus held 0/10 counted
+challenges and captured 1/8, Sol held 7/8 counted challenges and captured 10/10 (was 9/10 when refused offenses still counted as holds).

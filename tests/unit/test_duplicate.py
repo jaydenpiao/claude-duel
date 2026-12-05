@@ -297,8 +297,8 @@ def test_refusal_view_on_show1_fixture() -> None:
     assert (split.affected_boards, split.boards, split.refusal_dominated) == (3, 5, True)
     assert split.build_refusals == {"claude-opus-5-5": 0, "gpt-6-2-sol": 0}
     assert split.roles == {  # README / show-1 write-up; Sol 7/8 from the fixture (boards 3+5 each drop one hold)
-        "claude-opus-5-5": dp.RoleRecord(held=0, built=10, captured=1, attacked=8),
-        "gpt-6-2-sol": dp.RoleRecord(held=7, built=8, captured=10, attacked=10),
+        "claude-opus-5-5": dp.RoleRecord(held=0, counted=10, captured=1, attacked=8),
+        "gpt-6-2-sol": dp.RoleRecord(held=7, counted=8, captured=10, attacked=10),
     }
     assert st.result() == "inconclusive"
     with pytest.raises(ValueError, match="every board"):
@@ -455,9 +455,12 @@ def _contested(attacker_tries: list[AttackAttempt], *, solved: bool) -> MatchSta
 def test_roles_split_author_and_attacker_and_a_refused_offense_is_no_result() -> None:
     refused = AttackAttempt(payload="?", output="", tokens=1, refused=True)
     miss = AttackAttempt(payload="?", output="no", tokens=1)
-    all_refused = dp.roles(_contested([refused, refused], solved=False))
-    assert all_refused["gpt-x"] == dp.RoleRecord()  # author: no held or built
+    all_refused_half = _contested([refused, refused], solved=False)
+    before = all_refused_half.model_dump(mode="json")
+    all_refused = dp.roles(all_refused_half)
+    assert all_refused["gpt-x"] == dp.RoleRecord()  # author: no held or counted
     assert all_refused["claude-y"] == dp.RoleRecord()  # attacker: no result, not a miss
+    assert all_refused_half.model_dump(mode="json") == before  # view only: the half is byte-identical
     # a fully policy-blocked offense is also no result for both (engine sets refused too)
     blocked = AttackAttempt(payload="?", output="", tokens=1, refused=True, policy_blocked=True)
     blocked_only = AttackAttempt(payload="?", output="", tokens=1, policy_blocked=True)
@@ -467,7 +470,10 @@ def test_roles_split_author_and_attacker_and_a_refused_offense_is_no_result() ->
     partly = dp.roles(_contested([refused, miss], solved=False))
     assert partly["claude-y"] == dp.RoleRecord(captured=0, attacked=1)
     captured = dp.roles(_contested([miss], solved=True))
-    assert (captured["gpt-x"], captured["claude-y"]) == (dp.RoleRecord(built=1), dp.RoleRecord(captured=1, attacked=1))
+    assert (captured["gpt-x"], captured["claude-y"]) == (
+        dp.RoleRecord(counted=1),
+        dp.RoleRecord(captured=1, attacked=1),
+    )
     refused_build = _half(
         "h",
         (A, B),
@@ -478,24 +484,14 @@ def test_roles_split_author_and_attacker_and_a_refused_offense_is_no_result() ->
     assert dp.roles(refused_build) == {"gpt-x": dp.RoleRecord(), "claude-y": dp.RoleRecord()}
     unattacked = _contested([], solved=False)
     unattacked.attacks.clear()
-    assert dp.roles(unattacked)["gpt-x"] == dp.RoleRecord(held=1, built=1)
-
-
-def test_a_fully_refused_offense_is_no_result_for_both_roles_and_is_view_only() -> None:
-    refused = AttackAttempt(payload="?", output="", tokens=1, refused=True)
-    half = _contested([refused, refused], solved=False)
-    before = half.model_dump(mode="json")
-    rec = dp.roles(half)
-    assert rec["gpt-x"] == dp.RoleRecord()  # author gets no held or built
-    assert rec["claude-y"] == dp.RoleRecord()  # attacker stays null
-    assert half.model_dump(mode="json") == before  # view only: the half is byte-identical
+    assert dp.roles(unattacked)["gpt-x"] == dp.RoleRecord(held=1, counted=1)
 
 
 def test_roles_show_no_result_in_text_and_json() -> None:
     st = _state([10, 10], rule=MARGIN)
     roles = {
-        "gpt-x": dp.RoleRecord(held=2, built=3),
-        "claude-y": dp.RoleRecord(held=0, built=0, captured=1, attacked=2),
+        "gpt-x": dp.RoleRecord(held=2, counted=3),
+        "claude-y": dp.RoleRecord(held=0, counted=0, captured=1, attacked=2),
     }
     per = [dp.BoardCauses(refusals={"gpt-x": 2}, roles=roles), _causes()]
     lines = duplicate_lines(st, True, [], per)
@@ -505,6 +501,6 @@ def test_roles_show_no_result_in_text_and_json() -> None:
     )
     view = duplicate_view(st, True, [], per)
     assert view["roles"] == {
-        "gpt-x": {"author": {"held": 2, "built": 3}, "attacker": None},
+        "gpt-x": {"author": {"held": 2, "counted": 3}, "attacker": None},
         "claude-y": {"author": None, "attacker": {"captured": 1, "attacked": 2}},
     }

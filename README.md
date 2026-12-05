@@ -56,8 +56,8 @@ Spend so far: about $30 on real models ($18.67 through the Nov 1 demos, then $6.
 Attack-reply truncation fell from 20.8% to 8.3% (Haiku) and 3.9% (Luna) after one vendor-neutral attack cap. On show-1,
 Opus 5.5 refused 9 attack replies and Sol 6.2 refused 0; build refusals 0 / 0; policy-blocked 0 / 0. Like-for-like
 (descriptive, not a verdict): record 0-2-0 on the 2 boards with no refusals or policy blocks (no clean winner; fewer
-than 6 boards). By role: Opus held 0/10 as author and captured 1/8 as attacker (2 fully refused attacks are "no
-result" for both roles, not misses or holds); Sol held 7/8 and captured 10/10. n=5 cannot support a ranking.
+than 6 boards). By role: Opus held 0/10 counted challenges as author and captured 1/8 as attacker (2 fully refused attacks are "no
+result" for both roles, not misses or holds); Sol held 7/8 counted challenges and captured 10/10. n=5 cannot support a ranking.
 Black Box Arena v2 (pages fetched 2026-11-30) reports the same Sol/Astra high models refused 37 of 100 labs and
 solved 0, including 0 of 63 labs never refused; details and caveats are in the write-up. **The full
 `ladder-final` ladder (8 models, 34 boards a pairing) has not been run:** its calibrated estimate is $585.79

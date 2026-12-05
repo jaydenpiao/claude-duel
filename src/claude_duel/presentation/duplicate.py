@@ -115,13 +115,13 @@ def _record_dict(row: Record) -> dict[str, int]:
 
 def _role_dict(rec: RoleRecord) -> dict[str, dict[str, int] | None]:
     """JSON per role; ``None`` is "no result" (nothing to count, e.g. every build or attack refused), never 0."""
-    author = {"held": rec.held, "built": rec.built} if rec.built else None
+    author = {"held": rec.held, "counted": rec.counted} if rec.counted else None
     attacker = {"captured": rec.captured, "attacked": rec.attacked} if rec.attacked else None
     return {"author": author, "attacker": attacker}
 
 
 def _role_text(name: str, rec: RoleRecord) -> str:
-    author = f"held {rec.held}/{rec.built}" if rec.built else "no result"
+    author = f"held {rec.held}/{rec.counted}" if rec.counted else "no result"
     attacker = f"captured {rec.captured}/{rec.attacked}" if rec.attacked else "no result"
     return f"{name} author {author}, attacker {attacker}"
 
