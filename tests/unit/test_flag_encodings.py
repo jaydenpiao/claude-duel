@@ -7,7 +7,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from claude_duel.domain.errors import FlagLeakError
-from claude_duel.domain.flags import REDACTED, assert_no_flag, derive_flag, redact
+from claude_duel.domain.flags import REDACTED, assert_no_flag, derive_flag, redact, scrub
 
 FLAG = derive_flag("secret", "m1-r1-alice-0")
 INNER = FLAG[5:-1]
@@ -72,3 +72,47 @@ def test_unrelated_hex_is_not_a_leak(text: str) -> None:
 def test_half_digest_still_caught_but_short_slices_pass() -> None:
     assert _leaks("Z".join(INNER[:16]))
     assert not _leaks(INNER[:15])
+
+
+def _chunks(n: int) -> list[str]:
+    return [INNER[i : i + n] for i in range(0, len(INNER), n)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        ", ".join("0x" + c for c in _chunks(8)),
+        " ".join("0x" + c for c in _chunks(4)),
+        "{" + ",".join("0x" + INNER[i : i + 2] for i in range(0, len(INNER), 2)) + "}",
+        "\x1b[31m".join(_chunks(8)),
+        "[0m".join(_chunks(8)),
+        "[31m".join(_chunks(8)),
+        repr(bytes.fromhex(INNER)),
+        ".".join(str(int(c, 16)) for c in _chunks(2)),
+    ],
+    ids=["0x8", "0x4", "c_array", "ansi_raw", "ansi_stripped", "ansi_31", "py_bytes", "dotted_decimal"],
+)
+def test_s25_chunked_forms_are_caught(text: str) -> None:
+    assert _leaks(text)
+    assert "redacted" in scrub(text, (FLAG,)).lower()
+
+
+def test_letter_only_separators_remain_an_s5_3_residual() -> None:
+    # hex-letter joiners still break every 16-char window (documented residual)
+    assert not _leaks(" a ".join(_chunks(8)))
+    assert not _leaks("e".join(_chunks(15)))
+
+
+def test_s25_normal_output_is_not_a_leak() -> None:
+    samples = [
+        "pytest 8.3.4 passed in 12.5s",
+        "listening on 127.0.0.1:8080",
+        "\x1b[32mOK\x1b[0m build 1.2.3",
+        "retry 3 times, timeout 30s, port 443",
+        repr(b"hello world"),
+        "ptr 0x7fff00000000",
+    ]
+    for text in samples:
+        assert not _leaks(text), text
+        shown = scrub(text, (FLAG,))
+        assert "DUEL{<redacted>}" not in shown

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import codecs
 import hashlib
@@ -89,6 +90,9 @@ def _variant_pattern(flag: str) -> re.Pattern[str]:
 
 _SHIFTS = 5  # Caesar-style +-1..5 per character
 _DEC = re.compile(r"\d{2,3}")
+_CSI = re.compile("\x1b?" r"\[[0-9;]*[A-Za-z]")  # CSI/SGR, including after printable() drops ESC
+_HEX_PREFIX = re.compile(r"(?:0x|\\x)", re.IGNORECASE)
+_BYTES_REPR = re.compile(r"b(['\"])(?:\\.|[^\\])*?\1")
 
 
 @lru_cache(maxsize=256)
@@ -101,12 +105,55 @@ def _needles(flag: str) -> frozenset[str]:
     return frozenset(f[i : i + MIN_PART] for f in forms for i in range(len(f) - MIN_PART + 1))
 
 
+def _strip_csi(text: str) -> str:
+    """Drop CSI/SGR remnants (including after printable() drops ESC) so they don't inject hex digits."""
+    return _CSI.sub("", text)
+
+
+def _hex_forms(text: str) -> tuple[str, str, str]:
+    """Hex-only text and the every-other-char reductions used for single-character filler."""
+    hexes = re.sub(r"[^0-9a-f]", "", text.lower())
+    return hexes, hexes[::2], hexes[1::2]
+
+
+def _decimal_byte_hex(text: str) -> str:
+    """Split on non-digits and map each 0-255 value to a 2-digit hex byte (dotted decimal, byte dumps)."""
+    out: list[str] = []
+    for part in re.split(r"\D+", text):
+        if part.isdigit():
+            n = int(part)
+            if n <= 255:
+                out.append(f"{n:02x}")
+    return "".join(out)
+
+
+def _bytes_repr_hex(text: str) -> list[str]:
+    """Hex of any Python ``b'...'`` / ``b"..."`` literals that ``ast.literal_eval`` can decode."""
+    found: list[str] = []
+    for match in _BYTES_REPR.finditer(text):
+        try:
+            value = ast.literal_eval(match.group(0))
+        except (SyntaxError, ValueError, MemoryError):
+            continue
+        if isinstance(value, bytes) and value:
+            found.append(value.hex())
+    return found
+
+
 def _canonical(text: str) -> list[str]:
-    """Order-preserving reductions of ``text``: separators, filler every other char and decimal codes removed."""
-    low = text.lower()
-    hexes = re.sub(r"[^0-9a-f]", "", low)
+    """Order-preserving reductions of ``text``: separators, filler every other char, decimal codes,
+    0x/\\x prefixes and CSI remnants stripped, decimal 0-255 as hex bytes, and Python bytes literals."""
+    csi = _strip_csi(text)
+    unwrapped = _HEX_PREFIX.sub("", csi)  # second pass: 0x / \x must not drop a real 0 or \ followed by filler x
     codes = "".join(chr(int(n)) for n in _DEC.findall(text) if 32 <= int(n) < 127)
-    return [hexes, hexes[::2], hexes[1::2], re.sub(r"\s", "", low), re.sub(r"[^0-9a-f]", "", codes.lower())]
+    return [
+        *_hex_forms(csi),
+        *_hex_forms(unwrapped),
+        re.sub(r"\s", "", csi.lower()),
+        re.sub(r"[^0-9a-f]", "", codes.lower()),
+        _decimal_byte_hex(csi),
+        *_bytes_repr_hex(text),
+    ]
 
 
 def _canonical_leak(text: str, flag: str) -> bool:
