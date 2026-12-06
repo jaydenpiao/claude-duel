@@ -1,7 +1,7 @@
 # Sandbox image (S17-4): the pinned slim base with the same fixable zlib1g/libzstd1/OpenSSL patches as the app image.
 # CI builds and Trivy-scans it with the app image. Running it needs a published digest (DockerSandbox refuses an
 # unpinned local tag), so DEFAULT_IMAGE stays the raw base until that is published.
-ARG PYTHON_IMAGE=python:3.12-slim@sha256:e695ab189fa2d082b1c61c69a6b888a5adeca61ceeccad107b1ed2a125721a9e
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 FROM ${PYTHON_IMAGE}
 # https + no SRV: the runner egress proxy returns 500 for apt SRV targets (198.18.0.1).
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
