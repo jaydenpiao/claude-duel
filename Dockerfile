@@ -1,9 +1,9 @@
 # Runs as a non-root user; code is root-owned and read-only to it. Run with a read-only rootfs:
 #   docker run --read-only --cap-drop ALL --security-opt no-new-privileges \
 #     --tmpfs /tmp --tmpfs /app/.duel:uid=10001,gid=10001,mode=0700 claude-duel ...
-ARG PYTHON_IMAGE=python:3.12-slim@sha256:e695ab189fa2d082b1c61c69a6b888a5adeca61ceeccad107b1ed2a125721a9e
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 FROM ${PYTHON_IMAGE}
-# zlib1g CVE-2026-76844 / CVE-2026-85091, libzstd1 CVE-2026-124851, and OpenSSL CVE-2026-107494 / CVE-2026-124709 (fixable); official slim still ships the old builds.
+# zlib1g is current on this pin; libzstd1 CVE-2026-124851 and OpenSSL CVE-2026-107494 / CVE-2026-124709 are still fixable on official slim, so the upgrade step stays.
 # https + no SRV: the runner egress proxy returns 500 for apt SRV targets (198.18.0.1).
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::EnableSrvRecords=false update \
