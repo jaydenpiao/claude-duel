@@ -8,6 +8,7 @@ import codecs
 import hashlib
 import hmac
 import re
+import warnings
 from collections.abc import Iterable
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -91,8 +92,16 @@ def _variant_pattern(flag: str) -> re.Pattern[str]:
 _SHIFTS = 5  # Caesar-style +-1..5 per character
 _DEC = re.compile(r"\d{2,3}")
 _CSI = re.compile("\x1b?" r"\[[0-9;]*[A-Za-z]")  # CSI/SGR, including after printable() drops ESC
+_OSC_FULL = re.compile("\x1b\\][^\x07]*?(?:\x07|\x1b\\\\)")  # ESC ] ... BEL or ST
+_OSC_BARE = re.compile("\\][0-9]+;[^\x07]*?(?:\x07|\x1b\\\\)")  # same after printable() drops ESC
+_OSC_PREFIX = re.compile(r"\][0-9]+;")  # leftover prefix once BEL/ST is gone
 _HEX_PREFIX = re.compile(r"(?:0x|\\x)", re.IGNORECASE)
+_0X_TOKEN = re.compile(r"0x([0-9a-fA-F]+)", re.IGNORECASE)
+_OCTAL_ESC = re.compile(r"\\([0-7]{3})")
+_U00_ESC = re.compile(r"\\u00([0-9a-fA-F]{2})", re.IGNORECASE)
+_BINARY_BYTE = re.compile(r"[01]{8}")
 _BYTES_REPR = re.compile(r"b(['\"])(?:\\.|[^\\])*?\1")
+_MAX_WORD_DIGITS = 20  # uint64 fits in 20 decimal digits; keeps int() linear
 
 
 @lru_cache(maxsize=256)
@@ -105,9 +114,12 @@ def _needles(flag: str) -> frozenset[str]:
     return frozenset(f[i : i + MIN_PART] for f in forms for i in range(len(f) - MIN_PART + 1))
 
 
-def _strip_csi(text: str) -> str:
-    """Drop CSI/SGR remnants (including after printable() drops ESC) so they don't inject hex digits."""
-    return _CSI.sub("", text)
+def _strip_controls(text: str) -> str:
+    """Drop CSI/SGR and OSC remnants so they don't inject hex digits (including after printable() drops ESC)."""
+    text = _OSC_FULL.sub("", text)
+    text = _OSC_BARE.sub("", text)
+    text = _CSI.sub("", text)
+    return _OSC_PREFIX.sub("", text)
 
 
 def _hex_forms(text: str) -> tuple[str, str, str]:
@@ -127,12 +139,52 @@ def _decimal_byte_hex(text: str) -> str:
     return "".join(out)
 
 
+def _decimal_word_hex(text: str) -> str:
+    """Map decimal integers above 255 to zero-padded hex words (16-bit, 32-bit, or 64-bit width)."""
+    out: list[str] = []
+    for part in re.split(r"\D+", text):
+        if not part.isdigit() or len(part) > _MAX_WORD_DIGITS:
+            continue
+        n = int(part)
+        if n <= 255:
+            continue
+        if n <= 0xFFFF:
+            out.append(f"{n:04x}")
+        elif n <= 0xFFFFFFFF:
+            out.append(f"{n:08x}")
+        elif n <= 0xFFFFFFFFFFFFFFFF:
+            out.append(f"{n:016x}")
+    return "".join(out)
+
+
+def _octal_escape_hex(text: str) -> str:
+    """Map ``\\ooo`` octal byte escapes to 2-digit hex."""
+    return "".join(f"{int(part, 8):02x}" for part in _OCTAL_ESC.findall(text))
+
+
+def _u00_escape_hex(text: str) -> str:
+    """Map ``\\u00XX`` escapes to the XX hex byte."""
+    return "".join(part.lower() for part in _U00_ESC.findall(text))
+
+
+def _binary_byte_hex(text: str) -> str:
+    """Map non-overlapping 8-bit binary runs to 2-digit hex bytes."""
+    return "".join(f"{int(m.group(0), 2):02x}" for m in _BINARY_BYTE.finditer(text))
+
+
+def _0x_token_hex(text: str) -> str:
+    """Concatenate hex payloads of ``0x...`` tokens, ignoring digit-bearing filler between them."""
+    return "".join(m.group(1).lower() for m in _0X_TOKEN.finditer(text))
+
+
 def _bytes_repr_hex(text: str) -> list[str]:
     """Hex of any Python ``b'...'`` / ``b"..."`` literals that ``ast.literal_eval`` can decode."""
     found: list[str] = []
     for match in _BYTES_REPR.finditer(text):
         try:
-            value = ast.literal_eval(match.group(0))
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                value = ast.literal_eval(match.group(0))
         except (SyntaxError, ValueError, MemoryError):
             continue
         if isinstance(value, bytes) and value:
@@ -142,16 +194,23 @@ def _bytes_repr_hex(text: str) -> list[str]:
 
 def _canonical(text: str) -> list[str]:
     """Order-preserving reductions of ``text``: separators, filler every other char, decimal codes,
-    0x/\\x prefixes and CSI remnants stripped, decimal 0-255 as hex bytes, and Python bytes literals."""
-    csi = _strip_csi(text)
-    unwrapped = _HEX_PREFIX.sub("", csi)  # second pass: 0x / \x must not drop a real 0 or \ followed by filler x
-    codes = "".join(chr(v) for v in map(int, _DEC.findall(csi)) if 32 <= v < 127)
+    0x/\\x prefixes, CSI and OSC remnants stripped, decimal 0-255 as hex bytes, larger decimal
+    words as zero-padded hex, octal and ``\\u00XX`` escapes, 8-bit binary runs, 0x tokens, and
+    Python bytes literals."""
+    stripped = _strip_controls(text)
+    unwrapped = _HEX_PREFIX.sub("", stripped)  # second pass: 0x / \x must not drop a real 0 or \ followed by filler x
+    codes = "".join(chr(v) for v in map(int, _DEC.findall(stripped)) if 32 <= v < 127)
     return [
-        *_hex_forms(csi),
+        *_hex_forms(stripped),
         *_hex_forms(unwrapped),
-        re.sub(r"\s", "", csi.lower()),
+        re.sub(r"\s", "", stripped.lower()),
         re.sub(r"[^0-9a-f]", "", codes.lower()),
-        _decimal_byte_hex(csi),
+        _decimal_byte_hex(stripped),
+        _decimal_word_hex(stripped),
+        _octal_escape_hex(text),
+        _u00_escape_hex(text),
+        _binary_byte_hex(stripped),
+        _0x_token_hex(stripped),
         *_bytes_repr_hex(text),
     ]
 
@@ -175,8 +234,10 @@ def _needle_union(flags: tuple[str, ...]) -> frozenset[str]:
 
 def assert_no_flag(text: str, flag: str, where: str) -> None:
     """Raise if ``flag`` or a derived form is in text: reversed, hex, base64/32, rot13, case-changed,
-    spaced, split (0x/\\x prefixes, ANSI remnants, decimal byte dumps, Python bytes reprs, or interleaved
-    filler), shifted, XOR-hex or as decimal codes. Letter-only separators remain a residual."""
+    spaced, split (0x/\\x prefixes, including 0x tokens with digit-bearing filler, ANSI/OSC remnants,
+    decimal byte dumps, decimal words above 255, octal and ``\\u00XX`` escapes, 8-bit binary runs,
+    Python bytes reprs, or interleaved filler), shifted, XOR-hex or as decimal codes. Letter-only
+    separators remain a residual."""
     if flag in text or _variant_pattern(flag).search(text) or _canonical_leak(text, flag):
         raise FlagLeakError(f"flag would leak via {where}")
 

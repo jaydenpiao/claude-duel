@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -15,6 +17,7 @@ from claude_duel.domain.flags import (
     _variant_pattern,
     assert_no_flag,
     derive_flag,
+    printable,
     redact,
     scrub,
 )
@@ -107,6 +110,32 @@ def test_s25_chunked_forms_are_caught(text: str) -> None:
     assert "redacted" in scrub(text, (FLAG,)).lower()
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "".join(f"\\{int(c, 16):03o}" for c in _chunks(2)),
+        "".join(f"\\u00{c}" for c in _chunks(2)),
+        " ".join(format(int(c, 16), "08b") for c in _chunks(2)),
+        ", ".join(str(int(c, 16)) for c in _chunks(8)),
+        "\x1b]0;t\x07".join(_chunks(8)),
+        printable("\x1b]0;t\x07".join(_chunks(8))),
+        ",".join(f"0x{c}/*1*/" for c in _chunks(8)),
+    ],
+    ids=["octal", "u00", "binary", "int32_words", "osc", "osc_printable", "0x_comment"],
+)
+def test_s26_encoded_forms_are_caught(text: str) -> None:
+    assert _leaks(text)
+    assert "redacted" in scrub(text, (FLAG,)).lower()
+
+
+def test_bytes_repr_invalid_escape_emits_no_syntaxwarning() -> None:
+    text = r"b'\9'"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SyntaxWarning)
+        assert not _leaks(text)
+        scrub(text, (FLAG,))
+
+
 def test_letter_only_separators_remain_an_s5_3_residual() -> None:
     # hex-letter joiners still break every 16-char window (documented residual)
     assert not _leaks(" a ".join(_chunks(8)))
@@ -121,6 +150,13 @@ def test_s25_normal_output_is_not_a_leak() -> None:
         "retry 3 times, timeout 30s, port 443",
         repr(b"hello world"),
         "ptr 0x7fff00000000",
+        r"chmod \0755 /tmp/out",
+        r"match \u00a9 2026",
+        "bits 01000001 01000010 01000011",
+        "pid 823218426 timestamp 1733440000",
+        "\x1b]0;pytest\x07ok",
+        "0x7fff00000000 /*1*/ next",
+        r"b'\9not-a-flag'",
     ]
     for text in samples:
         assert not _leaks(text), text
