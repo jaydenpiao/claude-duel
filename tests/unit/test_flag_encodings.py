@@ -7,7 +7,17 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from claude_duel.domain.errors import FlagLeakError
-from claude_duel.domain.flags import REDACTED, assert_no_flag, derive_flag, redact, scrub
+from claude_duel.domain.flags import (
+    ENCODED_FLAG_PATTERNS,
+    FLAG_PATTERN,
+    REDACTED,
+    _canonical_leak,
+    _variant_pattern,
+    assert_no_flag,
+    derive_flag,
+    redact,
+    scrub,
+)
 
 FLAG = derive_flag("secret", "m1-r1-alice-0")
 INNER = FLAG[5:-1]
@@ -116,3 +126,38 @@ def test_s25_normal_output_is_not_a_leak() -> None:
         assert not _leaks(text), text
         shown = scrub(text, (FLAG,))
         assert "DUEL{<redacted>}" not in shown
+
+
+def _redact_per_flag(text: str, flags: tuple[str, ...]) -> str:
+    """The earlier per-flag loop: canonicalize once per flag. Kept to lock the one-pass redact."""
+    for f in flags:
+        text = _variant_pattern(f).sub(REDACTED, text.replace(f, REDACTED))
+        if _canonical_leak(text, f):
+            return REDACTED
+    for pat in (FLAG_PATTERN, *ENCODED_FLAG_PATTERNS):
+        text = pat.sub(REDACTED, text)
+    return text
+
+
+def _chunked(inner: str) -> list[str]:
+    parts8 = [inner[i : i + 8] for i in range(0, len(inner), 8)]
+    parts4 = [inner[i : i + 4] for i in range(0, len(inner), 4)]
+    return [
+        ", ".join("0x" + c for c in parts8),
+        " ".join("0x" + c for c in parts4),
+        "\x1b[31m".join(parts8),
+        "[0m".join(parts8),
+        repr(bytes.fromhex(inner)),
+        ".".join(str(int(inner[i : i + 2], 16)) for i in range(0, len(inner), 2)),
+    ]
+
+
+@given(secrets, st.lists(secrets, max_size=3), st.text(max_size=80))
+def test_redact_one_pass_matches_per_flag(secret: str, others: list[str], padding: str) -> None:
+    flags = tuple(_flag(s) for s in (secret, *others))
+    inner = flags[0][5:-1]
+    texts = [padding, padding + flags[0], *(_chunked(inner))]
+    if padding:
+        texts.append(f"{padding} {flags[0]} {padding}")
+    for text in texts:
+        assert redact(text, flags) == _redact_per_flag(text, flags)

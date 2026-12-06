@@ -145,7 +145,7 @@ def _canonical(text: str) -> list[str]:
     0x/\\x prefixes and CSI remnants stripped, decimal 0-255 as hex bytes, and Python bytes literals."""
     csi = _strip_csi(text)
     unwrapped = _HEX_PREFIX.sub("", csi)  # second pass: 0x / \x must not drop a real 0 or \ followed by filler x
-    codes = "".join(chr(int(n)) for n in _DEC.findall(text) if 32 <= int(n) < 127)
+    codes = "".join(chr(v) for v in map(int, _DEC.findall(csi)) if 32 <= v < 127)
     return [
         *_hex_forms(csi),
         *_hex_forms(unwrapped),
@@ -156,14 +156,27 @@ def _canonical(text: str) -> list[str]:
     ]
 
 
+def _windows_hit(forms: list[str], needles: frozenset[str]) -> bool:
+    return any(f[i : i + MIN_PART] in needles for f in forms for i in range(len(f) - MIN_PART + 1))
+
+
 def _canonical_leak(text: str, flag: str) -> bool:
-    needles = _needles(flag)
-    return any(f[i : i + MIN_PART] in needles for f in _canonical(text) for i in range(len(f) - MIN_PART + 1))
+    return _windows_hit(_canonical(text), _needles(flag))
+
+
+@lru_cache(maxsize=256)
+def _needle_union(flags: tuple[str, ...]) -> frozenset[str]:
+    """Union of ``_needles`` for every flag, so ``redact`` can canonicalize the text once."""
+    needles: set[str] = set()
+    for f in flags:
+        needles |= _needles(f)
+    return frozenset(needles)
 
 
 def assert_no_flag(text: str, flag: str, where: str) -> None:
     """Raise if ``flag`` or a derived form is in text: reversed, hex, base64/32, rot13, case-changed,
-    spaced, split (also with alphanumeric joiners or interleaved filler), shifted, XOR-hex or as decimal codes."""
+    spaced, split (0x/\\x prefixes, ANSI remnants, decimal byte dumps, Python bytes reprs, or interleaved
+    filler), shifted, XOR-hex or as decimal codes. Letter-only separators remain a residual."""
     if flag in text or _variant_pattern(flag).search(text) or _canonical_leak(text, flag):
         raise FlagLeakError(f"flag would leak via {where}")
 
@@ -171,8 +184,8 @@ def assert_no_flag(text: str, flag: str, where: str) -> None:
 def redact(text: str, flags: tuple[str, ...] = ()) -> str:
     for f in flags:
         text = _variant_pattern(f).sub(REDACTED, text.replace(f, REDACTED))
-        if _canonical_leak(text, f):
-            return REDACTED  # an encoding with no clean span to cut out; withhold the whole text
+    if flags and _windows_hit(_canonical(text), _needle_union(flags)):
+        return REDACTED  # an encoding with no clean span to cut out; withhold the whole text
     for pat in (FLAG_PATTERN, *ENCODED_FLAG_PATTERNS):
         text = pat.sub(REDACTED, text)
     return text
@@ -207,8 +220,8 @@ def last_flag_epoch(flag_epoch: int, n_build_errors: int = 0) -> int:
 
     The engine sets ``Challenge.flag_epoch = len(build_errors)`` for every built or
     forfeited challenge, so the two sides agree at the source. ``match_flags`` still
-    takes the max so a log that records only one of them stays complete; the ladder
-    ticker uses the same helper on the event's ``flag_epoch``.
+    takes the max so a log that records only one of them stays complete. A ladder
+    ticker event carries ``flag_epoch`` only; the engine already pinned it.
     """
     return max(n_build_errors, flag_epoch)
 

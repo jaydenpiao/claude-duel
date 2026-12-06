@@ -171,28 +171,20 @@ def test_rewatch_keys_the_arena(
 
 def test_last_flag_epoch_pins_the_engine_invariant() -> None:
     assert last_flag_epoch(3, 3) == 3
-    assert last_flag_epoch(3, 0) == 3  # ladder ticker: the event carries flag_epoch only
+    assert last_flag_epoch(3, 0) == 3  # a ladder event carries flag_epoch only
     assert last_flag_epoch(0, 3) == 3  # a log that recorded build_errors only
     assert last_flag_epoch(2, 5) == 5
 
 
-def test_shown_reuses_cached_flags_until_they_change(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_shown_tracks_secret_and_new_epochs() -> None:
     snapshot = ev.fold("m", _events())
     snapshot.secret = "s"
-    calls = {"n": 0}
-    real = common.match_flags
-
-    def counted(state: object, extra_cids: object = ()) -> list[str]:
-        calls["n"] += 1
-        return real(state, extra_cids)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(common, "match_flags", counted)
-    common.shown(snapshot, "a")
-    common.shown(snapshot, "b")
-    assert calls["n"] == 1
+    flag = flag_of("s", "c1", 0)
+    later = " ".join(flag_of("s", "c1", 2))  # spaced so only match_flags, not FLAG_PATTERN, can catch it
+    assert "redacted" in common.shown(snapshot, f"leak {flag}").lower()
+    assert "redacted" not in common.shown(snapshot, later).lower()
     snapshot.build_errors.setdefault("c1", []).append("x")
-    common.shown(snapshot, "c")
-    assert calls["n"] == 2
+    assert "redacted" in common.shown(snapshot, later).lower()
     snapshot.secret = "other"
-    common.shown(snapshot, "d")
-    assert calls["n"] == 3
+    other = " ".join(flag_of("other", "c1", 0))
+    assert "redacted" in common.shown(snapshot, other).lower()
